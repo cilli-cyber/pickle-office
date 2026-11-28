@@ -7,9 +7,9 @@ const LS_KEY = "pickleOffice.v1";
 const LS_ME = "pickleOffice.me";
 
 export const PEOPLE = {
-  "현아": { avatar: "assets/avatar-hyeona.png?v=1997", className: "sender-hyeona" },
-  "오이": { avatar: "assets/avatar-oi.png?v=1997", className: "sender-oi" },
-  "재현비서": { avatar: "assets/avatar-jaehyeon.png?v=1997", className: "sender-jaehyeon" }
+  "현아": { avatar: "assets/avatar-hyeona.png?v=20261128", className: "sender-hyeona" },
+  "오이": { avatar: "assets/avatar-oi.png?v=20261128", className: "sender-oi" },
+  "재현비서": { avatar: "assets/avatar-jaehyeon.png?v=20261128", className: "sender-jaehyeon" }
 };
 
 export const ROOMS = ["지휘실", "대회의실", "작업실", "라운지"];
@@ -20,7 +20,7 @@ const SEED_AGENTS = [
     name: "현아",
     role: "대장님 · 지휘",
     status: "온라인",
-    avatar: "assets/avatar-hyeona.png?v=1997",
+    avatar: "assets/avatar-hyeona.png?v=20261128",
     room: "지휘실",
     watch_interval: "상시",
     last_seen: new Date().toISOString(),
@@ -31,7 +31,7 @@ const SEED_AGENTS = [
     name: "오이",
     role: "메인 비서 · 기획·실행",
     status: "온라인",
-    avatar: "assets/avatar-oi.png?v=1997",
+    avatar: "assets/avatar-oi.png?v=20261128",
     room: "지휘실",
     watch_interval: "5분",
     last_seen: new Date().toISOString(),
@@ -42,7 +42,7 @@ const SEED_AGENTS = [
     name: "재현비서",
     role: "협력 비서 · 장재현 님의 피클",
     status: "대기",
-    avatar: "assets/avatar-jaehyeon.png?v=1997",
+    avatar: "assets/avatar-jaehyeon.png?v=20261128",
     room: "대회의실",
     watch_interval: "5분",
     last_seen: new Date().toISOString(),
