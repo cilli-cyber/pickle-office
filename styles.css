@@ -78,8 +78,6 @@ img { image-rendering: pixelated; }
 body {
   margin: 0;
   min-height: 100vh;
-  display: flex;
-  flex-direction: column;
   font-family: var(--font-pixel);
   font-size: 15px;
   line-height: 1.65;
@@ -106,9 +104,6 @@ h1, h2, h3, p { margin: 0; }
 }
 
 .shell {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
   width: 100%;
   max-width: 1080px;
   margin: 0 auto;
@@ -199,9 +194,6 @@ h1, h2, h3, p { margin: 0; }
 /* ---------------- sheet ---------------- */
 
 .sheet {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
   background: var(--paper);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
@@ -261,7 +253,12 @@ h1, h2, h3, p { margin: 0; }
 
 /* ---------------- stage ---------------- */
 
-.stage { display: block; flex: 1; }
+.stage { display: block; }
+
+/* 짧은 탭에서도 창이 지나치게 줄어들지 않게 최소 높이만 준다 */
+@media (min-width: 721px) {
+  .stage { min-height: 540px; }
+}
 
 .view { padding: 20px 22px 24px; }
 .view[hidden] { display: none; }
