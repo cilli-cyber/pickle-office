@@ -2,7 +2,7 @@
    현아님 비서실 — 화면 로직
    ============================================================ */
 
-import { createStore, PEOPLE, ROOMS, getMe, setMe } from "./store.js";
+import { createStore, PEOPLE, ROOMS, getMe, setMe } from "./store.js?v=20261128-4";
 
 const CONFIG = window.PICKLE_OFFICE || {};
 
