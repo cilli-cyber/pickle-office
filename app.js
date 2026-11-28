@@ -131,9 +131,18 @@ function goto(target) {
 }
 
 function applyView() {
+  let enteringRoom = false;
   $$(".view").forEach((el) => {
-    el.hidden = el.dataset.view !== state.view;
+    const hide = el.dataset.view !== state.view;
+    if (el.dataset.view === "room" && el.hidden && !hide) enteringRoom = true;
+    el.hidden = hide;
   });
+  if (enteringRoom) {
+    requestAnimationFrame(() => {
+      const win = $("#chatWindow");
+      if (win) win.scrollTop = win.scrollHeight;
+    });
+  }
   $$(".ribbon-tab").forEach((el) => {
     el.classList.toggle("is-active", el.dataset.view === state.view);
   });
