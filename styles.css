@@ -1026,8 +1026,8 @@ select:focus, input:focus, textarea:focus {
 .memo-form-foot {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  justify-content: flex-end;
+  gap: 10px;
   flex-wrap: wrap;
 }
 
