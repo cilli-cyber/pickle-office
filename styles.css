@@ -315,7 +315,10 @@ body {
   padding: 20px 20px 24px;
   background-color: var(--parch-200);
   border: 3px solid var(--brown-900);
-  box-shadow: var(--frame-shadow);
+  box-shadow:
+    var(--frame-shadow),
+    inset 0 0 0 3px rgba(255, 250, 234, 0.55),
+    inset 0 0 0 5px rgba(122, 90, 28, 0.28);
 }
 
 .parchment {
@@ -342,8 +345,8 @@ body {
 .panel::after { bottom: 4px; right: 4px; }
 
 .panel-head {
-  margin: 0 0 14px;
-  padding: 0 0 10px;
+  margin: 0 0 16px;
+  padding: 0 0 12px;
   border-bottom: 2px dashed var(--parch-400);
   text-align: center;
 }
@@ -351,17 +354,21 @@ body {
 .panel-head h2 {
   margin: 0;
   font-family: var(--font-pixel-lg);
-  font-size: clamp(1.05rem, 2.4vw, 1.3rem);
-  letter-spacing: 0.04em;
-  color: var(--brown-900);
+  font-size: clamp(1rem, 2.3vw, 1.22rem);
+  letter-spacing: 0.06em;
+  color: var(--gold-300);
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  text-shadow: 1px 1px 0 var(--parch-100);
+  gap: 10px;
+  padding: 5px 20px;
+  background: linear-gradient(180deg, var(--navy-700) 0%, var(--navy-900) 100%);
+  border: 2px solid var(--brown-950);
+  box-shadow: 0 0 0 2px var(--gold-600), inset 2px 2px 0 rgba(255, 255, 255, 0.1), 3px 3px 0 rgba(42, 26, 14, 0.3);
+  text-shadow: 2px 2px 0 #000;
 }
 
 .orn {
-  color: var(--gold-600);
+  color: var(--gold-500);
   font-size: 0.7rem;
   line-height: 1;
 }
