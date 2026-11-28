@@ -1157,9 +1157,9 @@ select:focus, input:focus, textarea:focus {
   .connection-badge { font-size: 0.63rem; }
   .header-clock { font-size: 0.84rem; letter-spacing: 0.06em; }
 
-  .tabs { padding: 0 6px; gap: 0; }
-  .ribbon-tab { padding: 11px 9px 10px; font-size: 0.79rem; gap: 4px; }
-  .ribbon-tab .tab-ico { font-size: 0.82rem; }
+  .tabs { padding: 0 4px; gap: 0; }
+  .ribbon-tab { padding: 11px 8px 10px; font-size: 0.78rem; gap: 0; }
+  .ribbon-tab .tab-ico { display: none; }
 
   .view { padding: 14px 12px 18px; }
 
@@ -1207,6 +1207,8 @@ select:focus, input:focus, textarea:focus {
 
   .memo-form-foot { align-items: stretch; }
   .memo-form-foot select { flex: 1; }
+
+  .royal-footer > span[aria-hidden="true"] { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
