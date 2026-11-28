@@ -81,7 +81,7 @@
                 <option value="라운지">라운지</option>
               </select>
             </label>
-            <button class="btn btn-ghost" id="recenterMap" type="button">새로고침</button>
+            <button class="btn btn-ghost" id="recenterMap" type="button">↻ 새로고침</button>
           </div>
         </div>
         <p class="map-note" id="mapLegendNote">불러오는 중…</p>
@@ -148,7 +148,7 @@
         <div class="empty-state" id="taskEmpty" hidden>이 상태의 작업이 없어요. 새 작업을 등록해 보세요.</div>
 
         <details class="new-task" id="newTaskBox">
-          <summary><span aria-hidden="true">＋</span> 새 작업 등록</summary>
+          <summary><span class="plus" aria-hidden="true">＋</span> 새 작업 등록<span class="chev" aria-hidden="true">▾</span></summary>
           <form id="taskForm" class="stack-form" autocomplete="off">
             <label><span>작업 이름</span><input type="text" id="taskTitle" required maxlength="80" placeholder="예) 제주 숙소 견적 3곳 비교" /></label>
             <label><span>내용</span><textarea id="taskDetail" rows="2" maxlength="400" placeholder="무엇을 어떻게 해 주면 되는지 적어 주세요"></textarea></label>

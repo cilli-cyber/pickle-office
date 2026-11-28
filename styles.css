@@ -889,13 +889,12 @@ select:focus, input:focus, textarea:focus {
   list-style: none;
 }
 .new-task summary::-webkit-details-marker { display: none; }
-.new-task summary::after {
-  content: "▾";
-  margin-left: auto;
+.new-task summary .chev {
+  margin-left: 2px;
   color: var(--gold-deep);
   font-size: 0.7rem;
 }
-.new-task[open] summary::after { content: "▴"; }
+.new-task[open] summary .chev { transform: rotate(180deg); }
 
 .stack-form { display: flex; flex-direction: column; gap: 9px; padding-top: 4px; }
 .stack-form label,
