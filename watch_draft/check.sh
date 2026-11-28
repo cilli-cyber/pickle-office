@@ -22,8 +22,8 @@ ACTION_DIR = sys.argv[1]
 STATE = os.path.join(ACTION_DIR, "state")
 os.makedirs(STATE, exist_ok=True)
 
-SUPABASE_URL = os.environ.get("PICKLE_OFFICE_URL", "__SUPABASE_URL__").rstrip("/")
-SUPABASE_KEY = os.environ.get("PICKLE_OFFICE_ANON_KEY", "__SUPABASE_ANON_KEY__")
+SUPABASE_URL = os.environ.get("PICKLE_OFFICE_URL", "https://ubeltjvkbdnqntyvnuaj.supabase.co").rstrip("/")
+SUPABASE_KEY = os.environ.get("PICKLE_OFFICE_ANON_KEY", "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InViZWx0anZrYmRucW50eXZudWFqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU4Mjc0NDUsImV4cCI6MjExMTQwMzQ0NX0.TdlqoLddCc9FYymYPTDXDE5xIIzIrgIYUHsw_RQz_mU")
 SELF = "오이"
 
 CURSOR_FILE = os.path.join(STATE, "last_seen")

@@ -39,8 +39,8 @@ schedule:
 
 ## Supabase REST 사용법
 
-- 기본 URL: `__SUPABASE_URL__`
-- anon key: `__SUPABASE_ANON_KEY__`
+- 기본 URL: `https://ubeltjvkbdnqntyvnuaj.supabase.co`
+- anon key: `eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InViZWx0anZrYmRucW50eXZudWFqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU4Mjc0NDUsImV4cCI6MjExMTQwMzQ0NX0.TdlqoLddCc9FYymYPTDXDE5xIIzIrgIYUHsw_RQz_mU`
 - 모든 요청 헤더: `apikey: <key>`, `Authorization: Bearer <key>`, `Content-Type: application/json`
 - 메시지 보내기: `POST <url>/rest/v1/messages`
   본문 예: `{"room":"대회의실","sender":"오이","body":"실행하겠습니다 — 견적서 정리","mentions":[]}`

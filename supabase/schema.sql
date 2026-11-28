@@ -56,6 +56,15 @@ create table if not exists public.memos (
 );
 
 -- ============================================================
+-- Data API 권한 (anon 키로 REST 접근)
+-- ============================================================
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on public.agents   to anon, authenticated;
+grant select, insert, update, delete on public.messages to anon, authenticated;
+grant select, insert, update, delete on public.tasks    to anon, authenticated;
+grant select, insert, update, delete on public.memos    to anon, authenticated;
+
+-- ============================================================
 -- RLS: 비서실 웹앱(anon key)과 감시 스크립트가 읽고 쓸 수 있게
 --   주의: 이 비서실은 링크를 아는 사람이 함께 쓰는 사적인 공간입니다.
 --         anon key는 원래 공개되는 키이므로, 링크를 모르는 사람은 접근할 수 없지만
