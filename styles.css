@@ -464,8 +464,8 @@ body {
   inset: 0;
   pointer-events: none;
   background:
-    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.22) 0 1px, rgba(0, 0, 0, 0) 1px 3px),
-    radial-gradient(120% 100% at 50% 45%, rgba(0, 0, 0, 0) 55%, rgba(4, 6, 16, 0.55) 100%);
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.14) 0 1px, rgba(0, 0, 0, 0) 1px 3px),
+    radial-gradient(125% 105% at 50% 45%, rgba(0, 0, 0, 0) 62%, rgba(4, 6, 16, 0.42) 100%);
   z-index: 5;
 }
 
