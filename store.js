@@ -71,6 +71,22 @@ const SEED_MEMOS = [
     author: "오이",
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString()
+  },
+  {
+    /* 사용량 게이지용 예약 메모 — 메모 탭에는 보이지 않는다 */
+    id: "seed-usage",
+    title: "__usage__",
+    body: JSON.stringify({
+      v: 1,
+      reset: "04:00",
+      agents: {
+        oi: { used: 1, total: 4, updated_at: new Date().toISOString(), memo: "로컬 모드 예시" },
+        jaehyeon: { used: null, total: 4, updated_at: null, memo: "타인 계정 — 오이가 알 수 없음" }
+      }
+    }),
+    author: "오이",
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString()
   }
 ];
 

@@ -2,9 +2,13 @@
    현아님 비서실 — 화면 로직
    ============================================================ */
 
-import { createStore, PEOPLE, ROOMS, getMe, setMe } from "./store.js?v=20261128-4";
+import { createStore, PEOPLE, ROOMS, getMe, setMe } from "./store.js?v=20261201-1";
 
 const CONFIG = window.PICKLE_OFFICE || {};
+
+/* 사용량 추정치가 담기는 예약 메모 제목 — 메모 탭에는 보이지 않는다 */
+const USAGE_TITLE = "__usage__";
+const USAGE_RESET_HOUR = 4; // 매일 04:00 (KST) 리셋 기준
 
 /* ---------------- 상태 ---------------- */
 
@@ -110,6 +114,91 @@ function senderClass(sender) {
   return sender === "오이" ? "sender-oi" : sender === "재현비서" ? "sender-jaehyeon" : "sender-hyeona";
 }
 
+/* ---------------- 사용량 게이지 (추정) ---------------- */
+
+/* 마지막 04:00(KST) 리셋 시각을 실제 UTC Date로 돌려준다 */
+function lastResetAt(now = new Date()) {
+  const kst = new Date(now.getTime() + 9 * 3600 * 1000);
+  const dayOffset = kst.getUTCHours() < USAGE_RESET_HOUR ? -1 : 0;
+  const resetUtcMs = Date.UTC(kst.getUTCFullYear(), kst.getUTCMonth(), kst.getUTCDate() + dayOffset, USAGE_RESET_HOUR, 0, 0) - 9 * 3600 * 1000;
+  return new Date(resetUtcMs);
+}
+
+/* 예약 메모 하나에 담긴 사용량 JSON을 읽는다 */
+function usageRaw() {
+  const row = (state.data.memos || []).find((m) => String(m.title || "").trim() === USAGE_TITLE);
+  if (!row || !row.body) return null;
+  try {
+    const parsed = JSON.parse(row.body);
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/* 한 비서의 표시용 사용량 — 미확인/리셋 후 기록 없음까지 구분한다 */
+function usageFor(agentId, raw = usageRaw()) {
+  const entry = (raw && raw.agents && raw.agents[agentId]) || {};
+  const total = Number(entry.total) > 0 ? Math.round(Number(entry.total)) : 4;
+  const updated = entry.updated_at ? new Date(entry.updated_at) : null;
+  const updatedOk = updated && !isNaN(updated.getTime());
+  const stale = !updatedOk || updated.getTime() < lastResetAt().getTime();
+  const known = entry.used !== null && entry.used !== undefined && !isNaN(Number(entry.used));
+  const used = known ? Math.max(0, Math.min(total, Math.round(Number(entry.used)))) : 0;
+  return {
+    total,
+    used: known ? used : 0,
+    unknown: !known,
+    stale: known && stale,
+    memo: entry.memo || "",
+    updated: updatedOk ? updated : null
+  };
+}
+
+function pipsHtml(usage) {
+  const cells = [];
+  for (let i = 0; i < usage.total; i++) {
+    cells.push(`<i class="pip${!usage.unknown && !usage.stale && i < usage.used ? " is-on" : ""}"></i>`);
+  }
+  return `<span class="pips${usage.unknown ? " is-unknown" : ""}" aria-hidden="true">${cells.join("")}</span>`;
+}
+
+function usageText(usage) {
+  if (usage.unknown) return "미확인";
+  if (usage.stale) return `0/${usage.total}칸`;
+  return `${usage.used}/${usage.total}칸`;
+}
+
+function usageAria(agentName, usage) {
+  if (usage.unknown) return `${agentName} 사용량 추정 미확인`;
+  if (usage.stale) return `${agentName} 사용량 추정 04시 리셋 후 기록 없음, ${usage.total}칸 중 0칸`;
+  return `${agentName} 사용량 추정 ${usage.total}칸 중 ${usage.used}칸 사용`;
+}
+
+function renderUsage() {
+  const list = $("#usageList");
+  if (!list) return;
+  const raw = usageRaw();
+  const agents = state.data.agents || [];
+  const targets = [
+    { id: "oi", name: (agents.find((a) => a.id === "oi") || {}).name || CONFIG.mainSecretary || "오이" },
+    { id: "jaehyeon", name: (agents.find((a) => a.id === "jaehyeon") || {}).name || CONFIG.partnerSecretary || "재현비서" }
+  ];
+
+  list.innerHTML = targets
+    .map((t) => {
+      const usage = usageFor(t.id, raw);
+      const tag = usage.unknown ? "" : usage.stale ? `<span class="usage-tag">리셋 후 기록 없음</span>` : "";
+      const tip = usage.unknown
+        ? `${t.name}는 다른 분의 계정이라 오이가 잔량을 알 수 없어요`
+        : [usage.memo, usage.updated ? `기록 ${fmtRelative(usage.updated)}` : ""].filter(Boolean).join(" · ");
+      return `<span class="usage-item" title="${esc(tip)}" aria-label="${esc(usageAria(t.name, usage))}">` +
+        `<b>${esc(t.name)}</b>${pipsHtml(usage)}` +
+        `<span class="usage-num${usage.unknown ? " is-unknown" : ""}">${esc(usageText(usage))}</span>${tag}</span>`;
+    })
+    .join("");
+}
+
 /* ---------------- 라우팅 ---------------- */
 
 function goto(target) {
@@ -165,6 +254,7 @@ function readHash() {
 
 function render() {
   renderConnection();
+  renderUsage();
   renderMap();
   renderRoom();
   renderTasks();
@@ -375,6 +465,15 @@ function renderAgents() {
     .map((a) => {
       const status = displayStatus(a);
       const openTasks = (state.data.tasks || []).filter((t) => t.assignee === a.name && t.status !== "완료").length;
+      const usage = usageFor(a.id);
+      const usageRow = a.id === "oi" || a.id === "jaehyeon"
+        ? `<div class="agent-usage" aria-label="${esc(usageAria(a.name, usage))}">
+             <span class="agent-usage-label">사용량(추정)</span>
+             ${pipsHtml(usage)}
+             <span class="usage-num${usage.unknown ? " is-unknown" : ""}">${esc(usageText(usage))}</span>
+             ${usage.unknown ? `<span class="usage-tag">타인 계정</span>` : usage.stale ? `<span class="usage-tag">04시 리셋 후 기록 없음</span>` : ""}
+           </div>`
+        : "";
       return `<article class="agent-card">
         <div class="agent-head">
           ${avatarHtml(a.name, "agent-portrait")}
@@ -390,6 +489,8 @@ function renderAgents() {
           <div><span>감시 주기</span><span>${esc(a.watch_interval || "5분")}</span></div>
           <div><span>맡은 일</span><span>${openTasks}건 진행 중</span></div>
         </div>
+        ${usageRow}
+        ${usageRow ? `<p class="agent-usage-note">04시 리셋 · 추정치 · 실제 잔량은 앱 '내 피클' 탭</p>` : ""}
         <div class="agent-actions">
           <button class="btn btn-ghost" type="button" data-agent-touch="${esc(a.id)}">지금 확인함</button>
           ${
@@ -407,9 +508,13 @@ function renderAgents() {
   if (meCard && myMessages) meCard.dataset.mine = String(myMessages);
 }
 
+function realMemos() {
+  return (state.data.memos || []).filter((m) => String(m.title || "").trim() !== USAGE_TITLE);
+}
+
 function renderMemos() {
   const grid = $("#memoGrid");
-  const memos = state.data.memos || [];
+  const memos = realMemos();
   $("#memoEmpty").hidden = memos.length > 0;
 
   grid.innerHTML = memos

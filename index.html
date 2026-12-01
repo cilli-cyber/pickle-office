@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#101426" />
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>👑</text></svg>" />
 <link rel="preconnect" href="https://fastly.jsdelivr.net" crossorigin />
-<link rel="stylesheet" href="styles.css?v=20261128-11" />
+<link rel="stylesheet" href="styles.css?v=20261201-1" />
 </head>
 <body>
 
@@ -27,6 +27,15 @@
       <time class="header-clock" id="headerClock">--:--</time>
     </div>
   </header>
+
+  <!-- ================= 사용량 게이지 (추정) ================= -->
+  <div class="usage-bar" id="usageBar" aria-label="피클 사용량 추정치">
+    <span class="usage-title"><span aria-hidden="true">🔋</span> 사용량<em>(추정)</em></span>
+    <div class="usage-list" id="usageList">
+      <span class="usage-item"><b>오이</b><span class="pips"><i class="pip"></i><i class="pip"></i><i class="pip"></i><i class="pip"></i></span><span class="usage-num">–/4</span></span>
+    </div>
+    <span class="usage-foot">04시 리셋 · 추정치 · 실제 잔량은 앱 '내 피클' 탭</span>
+  </div>
 
   <div class="sheet">
 
@@ -226,6 +235,6 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="config.js"></script>
-<script type="module" src="app.js?v=20261128-11"></script>
+<script type="module" src="app.js?v=20261201-1"></script>
 </body>
 </html>
