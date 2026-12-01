@@ -2,7 +2,7 @@
    현아님 비서실 — 화면 로직
    ============================================================ */
 
-import { createStore, PEOPLE, ROOMS, getMe, setMe } from "./store.js?v=20261201-1";
+import { createStore, PEOPLE, ROOMS, getMe, setMe } from "./store.js?v=20261201-2";
 
 const CONFIG = window.PICKLE_OFFICE || {};
 
@@ -456,6 +456,14 @@ function renderTasks() {
   $$(".filter-chip").forEach((chip) => chip.classList.toggle("is-active", chip.dataset.filter === state.filter));
 }
 
+function statusDetail(agent, status) {
+  const raw = String(agent.status || "").trim();
+  if (!raw || raw === status.label) return "";
+  /* 온라인/대기/오프라인 같은 상태어는 이미 계산해 보여 주므로 덧붙이지 않는다 */
+  if (["온라인", "대기", "오프라인"].includes(raw)) return "";
+  return " · " + raw;
+}
+
 function renderAgents() {
   const grid = $("#agentGrid");
   const agents = state.data.agents || [];
@@ -482,7 +490,7 @@ function renderAgents() {
             <p class="agent-role">${esc(a.role || "")}</p>
           </div>
         </div>
-        <span class="agent-status ${status.cls}"><span class="dot"></span>${status.label}${a.status && a.status !== status.label ? " · " + esc(a.status) : ""}</span>
+        <span class="agent-status ${status.cls}"><span class="dot"></span>${status.label}${esc(statusDetail(a, status))}</span>
         <div class="agent-facts">
           <div><span>최근 확인</span><span>${esc(fmtRelative(a.last_seen))}</span></div>
           <div><span>지금 있는 방</span><span>${esc(a.room || "–")}</span></div>
