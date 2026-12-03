@@ -2,7 +2,7 @@
    현아님 비서실 — 화면 로직
    ============================================================ */
 
-import { createStore, PEOPLE, ROOMS, getMe, setMe, isReservedMemoTitle, parseBriefingDate } from "./store.js?v=20261203-1";
+import { createStore, PEOPLE, ROOMS, getMe, setMe, isReservedMemoTitle, parseBriefingDate } from "./store.js?v=20261203-2";
 
 const CONFIG = window.PICKLE_OFFICE || {};
 
@@ -587,7 +587,7 @@ function renderBriefingMd(text) {
   const lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
   const html = [];
   let para = [];
-  let list = null; // { tag: "ul" | "ol", items: [] }
+  let list = null; // { tag: "ul" | "ol", start: 1, items: [{ html, sub }], child: { items: [] } | null }
   let quote = [];
   let pre = null; // 펜스 블록 줄 모음
 
@@ -597,9 +597,20 @@ function renderBriefingMd(text) {
       para = [];
     }
   };
+  const flushChild = () => {
+    if (list && list.child && list.child.items.length && list.items.length) {
+      const last = list.items[list.items.length - 1];
+      last.sub = `<ul class="sub-list">${list.child.items.map((i) => `<li>${i}</li>`).join("")}</ul>`;
+      list.child = null;
+    }
+  };
   const flushList = () => {
     if (list) {
-      html.push(`<${list.tag}>${list.items.map((i) => `<li>${i}</li>`).join("")}</${list.tag}>`);
+      flushChild();
+      const attrs = list.tag === "ol" && list.start > 1 ? ` start="${list.start}"` : "";
+      html.push(
+        `<${list.tag}${attrs}>${list.items.map((i) => `<li>${i.html}${i.sub || ""}</li>`).join("")}</${list.tag}>`
+      );
       list = null;
     }
   };
@@ -652,26 +663,43 @@ function renderBriefingMd(text) {
       quote.push(q[1]);
       return;
     }
-    const ol = line.match(/^\s*\d+[.)]\s+(.*)$/);
+    const ol = line.match(/^(\s*)(\d+)[.)]\s+(.*)$/);
     if (ol) {
       flushPara();
       flushQuote();
-      if (!list || list.tag !== "ol") {
-        flushList();
-        list = { tag: "ol", items: [] };
+      const indent = ol[1].length;
+      const num = Number(ol[2]);
+      if (list && indent >= 2) {
+        list.child = list.child || { items: [] };
+        list.child.items.push(mdInline(ol[3]));
+        return;
       }
-      list.items.push(mdInline(ol[1]));
+      if (list && list.tag === "ol") {
+        flushChild();
+        list.items.push({ html: mdInline(ol[3]), sub: "" });
+        return;
+      }
+      flushList();
+      list = { tag: "ol", start: Number.isFinite(num) ? num : 1, items: [{ html: mdInline(ol[3]), sub: "" }], child: null };
       return;
     }
-    const ul = line.match(/^\s*[-•]\s+(.*)$/);
+    const ul = line.match(/^(\s*)[-•]\s+(.*)$/);
     if (ul) {
       flushPara();
       flushQuote();
-      if (!list || list.tag !== "ul") {
-        flushList();
-        list = { tag: "ul", items: [] };
+      const indent = ul[1].length;
+      if (list && indent >= 2) {
+        list.child = list.child || { items: [] };
+        list.child.items.push(mdInline(ul[2]));
+        return;
       }
-      list.items.push(mdInline(ul[1]));
+      if (list && list.tag === "ul") {
+        flushChild();
+        list.items.push({ html: mdInline(ul[2]), sub: "" });
+        return;
+      }
+      flushList();
+      list = { tag: "ul", start: 1, items: [{ html: mdInline(ul[2]), sub: "" }], child: null };
       return;
     }
     flushList();
