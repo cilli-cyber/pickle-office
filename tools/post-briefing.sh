@@ -16,7 +16,7 @@
 # **굵게**, `코드`, [텍스트](https://...) 링크, 빈 줄 단락.
 # ============================================================
 set -u
-exec python3 - "$@" <<'PY'
+PYCODE=$(cat <<'PY'
 import json
 import os
 import re
@@ -142,3 +142,5 @@ else:
         die("날짜는 YYYY-MM-DD 형식이어야 합니다: %s" % args[0])
     cmd_save(args[0], args[1] if len(args) > 1 else "-")
 PY
+)
+exec python3 -c "$PYCODE" "$@"
