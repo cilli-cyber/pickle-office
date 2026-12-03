@@ -1,8 +1,9 @@
 /* ============================================================
-   현아님 비서실 — 화면 로직
+   현아님 비서실 — 화면 로직 (모던 카드형 UI)
+   데이터 계층은 store.js 를 그대로 사용합니다.
    ============================================================ */
 
-import { createStore, PEOPLE, ROOMS, getMe, setMe, isReservedMemoTitle, parseBriefingDate } from "./store.js?v=20261203-2";
+import { createStore, PEOPLE, ROOMS, getMe, setMe, isReservedMemoTitle, parseBriefingDate } from "./store.js";
 
 const CONFIG = window.PICKLE_OFFICE || {};
 
@@ -20,15 +21,17 @@ const state = {
   me: getMe(),
   editingTask: null,
   editingMemo: null,
-  briefingDate: null
+  briefingDate: null,
+  briefingSections: []
 };
 
 let store = null;
+let roomMessages = [];
 
 /* ---------------- 유틸 ---------------- */
 
 const $ = (sel, root = document) => root.querySelector(sel);
-const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+const $$ = (sel, root = document) => Array.prototype.slice.call(root.querySelectorAll(sel));
 
 function esc(str) {
   return String(str == null ? "" : str)
@@ -57,27 +60,42 @@ function fmtRelative(value) {
   const diff = Date.now() - d.getTime();
   const min = Math.floor(diff / 60000);
   if (min < 1) return "방금 전";
-  if (min < 60) return `${min}분 전`;
+  if (min < 60) return min + "분 전";
   const hour = Math.floor(min / 60);
-  if (hour < 24) return `${hour}시간 전`;
+  if (hour < 24) return hour + "시간 전";
   const day = Math.floor(hour / 24);
   if (day === 1) return "어제";
-  if (day < 7) return `${day}일 전`;
+  if (day < 7) return day + "일 전";
   return new Intl.DateTimeFormat("ko-KR", { month: "long", day: "numeric" }).format(d);
 }
 
+function raf(fn) {
+  if (typeof window.requestAnimationFrame === "function") window.requestAnimationFrame(fn);
+  else setTimeout(fn, 0);
+}
+
+function scrollToTop() {
+  try {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  } catch (err) {
+    /* 스크롤을 지원하지 않는 환경 */
+  }
+}
+
+/* ---------------- 아바타 ---------------- */
+
 function fallbackAvatar(name) {
   const palette = {
-    "현아": ["#f9dfe6", "현"],
-    "오이": ["#e7ddf6", "ㅇ"],
-    "재현비서": ["#dcf0e6", "재"]
+    "현아": ["#fde7ee", "현", "#b83f61"],
+    "오이": ["#efe9ff", "오", "#5b41c9"],
+    "재현비서": ["#e2f6f0", "재", "#0d6d5f"]
   };
-  const [bg, ch] = palette[name] || ["#f6e9d2", "?"];
+  const item = palette[name] || ["#eef2f8", "?", "#4b5866"];
   const svg =
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">` +
-    `<circle cx="32" cy="32" r="30" fill="${bg}" stroke="#c9a45c" stroke-width="2"/>` +
-    `<text x="32" y="43" font-size="26" text-anchor="middle" fill="#6b4a2d" font-family="Georgia,serif">${ch}</text>` +
-    `</svg>`;
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">' +
+    '<circle cx="32" cy="32" r="32" fill="' + item[0] + '"/>' +
+    '<text x="32" y="43" font-size="27" text-anchor="middle" fill="' + item[2] + '" font-family="-apple-system,Segoe UI,sans-serif" font-weight="700">' + item[1] + "</text>" +
+    "</svg>";
   return "data:image/svg+xml;utf8," + encodeURIComponent(svg);
 }
 window.__avatarFallback = fallbackAvatar;
@@ -88,16 +106,69 @@ function avatarSrc(name) {
 }
 
 function avatarHtml(name, className) {
-  return `<img class="${className}" src="${avatarSrc(name)}" alt="${esc(name)}" loading="lazy" data-name="${esc(name)}" onerror="this.onerror=null;this.src=window.__avatarFallback(this.dataset.name)" />`;
+  return (
+    '<img class="' + className + '" src="' + avatarSrc(name) + '" alt="' + esc(name) + '" loading="lazy" data-name="' + esc(name) + '" ' +
+    'onerror="this.onerror=null;this.src=window.__avatarFallback(this.dataset.name)" />'
+  );
 }
 
 function toast(text) {
   const el = $("#toast");
+  if (!el) return;
   el.textContent = text;
   el.classList.add("is-visible");
   clearTimeout(toast._t);
   toast._t = setTimeout(() => el.classList.remove("is-visible"), 2600);
 }
+
+/* ---------------- 복사 ---------------- */
+
+function legacyCopy(value) {
+  const area = document.createElement("textarea");
+  area.value = value;
+  area.setAttribute("readonly", "");
+  area.style.position = "fixed";
+  area.style.top = "-2000px";
+  area.style.left = "0";
+  area.style.opacity = "0";
+  document.body.appendChild(area);
+  let ok = false;
+  try {
+    area.select();
+    area.setSelectionRange(0, value.length);
+    ok = document.execCommand("copy");
+  } catch (err) {
+    ok = false;
+  }
+  document.body.removeChild(area);
+  if (!ok) throw new Error("copy-unavailable");
+  return true;
+}
+
+function copyText(value) {
+  const text = String(value == null ? "" : value);
+  if (!text) return Promise.reject(new Error("empty"));
+  const clip = typeof navigator !== "undefined" ? navigator.clipboard : null;
+  if (clip && typeof clip.writeText === "function") {
+    return clip.writeText(text).catch(() => legacyCopy(text));
+  }
+  try {
+    return Promise.resolve(legacyCopy(text));
+  } catch (err) {
+    return Promise.reject(err);
+  }
+}
+
+async function copyAndToast(value, okMessage) {
+  try {
+    await copyText(value);
+    toast(okMessage || "복사했어요");
+  } catch (err) {
+    toast("복사하지 못했어요. 내용을 길게 눌러 선택해 주세요");
+  }
+}
+
+/* ---------------- 멘션 ---------------- */
 
 function parseMentions(body) {
   const found = new Set();
@@ -132,7 +203,7 @@ function usageRaw() {
   try {
     const parsed = JSON.parse(row.body);
     return parsed && typeof parsed === "object" ? parsed : null;
-  } catch {
+  } catch (err) {
     return null;
   }
 }
@@ -147,7 +218,7 @@ function usageFor(agentId, raw = usageRaw()) {
   const known = entry.used !== null && entry.used !== undefined && !isNaN(Number(entry.used));
   const used = known ? Math.max(0, Math.min(total, Math.round(Number(entry.used)))) : 0;
   return {
-    total,
+    total: total,
     used: known ? used : 0,
     unknown: !known,
     stale: known && stale,
@@ -156,24 +227,26 @@ function usageFor(agentId, raw = usageRaw()) {
   };
 }
 
-function pipsHtml(usage) {
-  const cells = [];
-  for (let i = 0; i < usage.total; i++) {
-    cells.push(`<i class="pip${!usage.unknown && !usage.stale && i < usage.used ? " is-on" : ""}"></i>`);
-  }
-  return `<span class="pips${usage.unknown ? " is-unknown" : ""}" aria-hidden="true">${cells.join("")}</span>`;
-}
-
 function usageText(usage) {
   if (usage.unknown) return "미확인";
-  if (usage.stale) return `0/${usage.total}칸`;
-  return `${usage.used}/${usage.total}칸`;
+  if (usage.stale) return "0/" + usage.total;
+  return usage.used + "/" + usage.total;
 }
 
 function usageAria(agentName, usage) {
-  if (usage.unknown) return `${agentName} 사용량 추정 미확인`;
-  if (usage.stale) return `${agentName} 사용량 추정 04시 리셋 후 기록 없음, ${usage.total}칸 중 0칸`;
-  return `${agentName} 사용량 추정 ${usage.total}칸 중 ${usage.used}칸 사용`;
+  if (usage.unknown) return agentName + " 사용량 추정 미확인";
+  if (usage.stale) return agentName + " 사용량 추정, 04시 리셋 후 기록 없음, " + usage.total + "칸 중 0칸";
+  return agentName + " 사용량 추정, " + usage.total + "칸 중 " + usage.used + "칸 사용";
+}
+
+function meterHtml(usage, aria) {
+  const pct = usage.unknown ? 0 : Math.round((usage.used / Math.max(1, usage.total)) * 100);
+  const cls = "meter" + (usage.unknown ? " is-unknown" : "") + (usage.stale ? " is-stale" : "");
+  return (
+    '<span class="' + cls + '" role="progressbar" aria-valuemin="0" aria-valuemax="' + usage.total + '" ' +
+    'aria-valuenow="' + (usage.unknown ? 0 : usage.used) + '" aria-valuetext="' + esc(aria) + '">' +
+    '<i style="width:' + pct + '%"></i></span>'
+  );
 }
 
 function renderUsage() {
@@ -182,20 +255,30 @@ function renderUsage() {
   const raw = usageRaw();
   const agents = state.data.agents || [];
   const targets = [
-    { id: "oi", name: (agents.find((a) => a.id === "oi") || {}).name || CONFIG.mainSecretary || "오이" },
-    { id: "jaehyeon", name: (agents.find((a) => a.id === "jaehyeon") || {}).name || CONFIG.partnerSecretary || "재현비서" }
+    { id: "oi", name: ((agents.find((a) => a.id === "oi") || {}).name) || CONFIG.mainSecretary || "오이" },
+    { id: "jaehyeon", name: ((agents.find((a) => a.id === "jaehyeon") || {}).name) || CONFIG.partnerSecretary || "재현비서" }
   ];
 
   list.innerHTML = targets
     .map((t) => {
       const usage = usageFor(t.id, raw);
-      const tag = usage.unknown ? "" : usage.stale ? `<span class="usage-tag">리셋 후 기록 없음</span>` : "";
+      const aria = usageAria(t.name, usage);
       const tip = usage.unknown
-        ? `${t.name}는 다른 분의 계정이라 오이가 잔량을 알 수 없어요`
-        : [usage.memo, usage.updated ? `기록 ${fmtRelative(usage.updated)}` : ""].filter(Boolean).join(" · ");
-      return `<span class="usage-item" title="${esc(tip)}" aria-label="${esc(usageAria(t.name, usage))}">` +
-        `<b>${esc(t.name)}</b>${pipsHtml(usage)}` +
-        `<span class="usage-num${usage.unknown ? " is-unknown" : ""}">${esc(usageText(usage))}</span>${tag}</span>`;
+        ? t.name + "는 다른 분의 계정이라 오이가 잔량을 알 수 없어요"
+        : [usage.memo, usage.updated ? "기록 " + fmtRelative(usage.updated) : ""].filter(Boolean).join(" · ");
+      const tag = usage.unknown
+        ? '<span class="usage-tag">타인 계정</span>'
+        : usage.stale
+          ? '<span class="usage-tag">리셋 후 기록 없음</span>'
+          : "";
+      return (
+        '<div class="usage-item" role="group" aria-label="' + esc(aria) + '" title="' + esc(tip) + '">' +
+        '<span class="usage-name">' + esc(t.name) + "</span>" +
+        meterHtml(usage, aria) +
+        '<span class="usage-num' + (usage.unknown ? " is-unknown" : "") + '">' + esc(usageText(usage)) + "</span>" +
+        tag +
+        "</div>"
+      );
     })
     .join("");
 }
@@ -203,64 +286,72 @@ function renderUsage() {
 /* ---------------- 라우팅 ---------------- */
 
 function goto(target) {
+  if (!target) return;
   let view = target;
   let room = null;
-  if (target.startsWith("room")) {
+
+  if (String(target).indexOf("room") === 0) {
     view = "room";
-    const q = target.split("?")[1];
+    const q = String(target).split("?")[1];
     if (q) {
       const params = new URLSearchParams(q);
       room = params.get("room");
     }
   }
-  if (target.startsWith("briefings")) {
+  if (String(target).indexOf("briefings") === 0) {
     view = "briefings";
-    const day = target.split("/")[1];
+    const day = String(target).split("/")[1];
     if (day && /^\d{4}-\d{2}-\d{2}$/.test(day)) state.briefingDate = day;
   }
-  if (room && ROOMS.includes(room)) state.room = room;
+  if (room && ROOMS.indexOf(room) !== -1) state.room = room;
   state.view = view;
+
   const hash =
     view === "room"
-      ? `#room/${encodeURIComponent(state.room)}`
+      ? "#room/" + encodeURIComponent(state.room)
       : view === "briefings" && state.briefingDate
-        ? `#briefings/${state.briefingDate}`
-        : `#${view}`;
+        ? "#briefings/" + state.briefingDate
+        : "#" + view;
   if (location.hash !== hash) history.replaceState(null, "", hash);
+
   applyView();
+  scrollToTop();
+  if (view === "room") {
+    renderRoom();
+    raf(scrollChatToEnd);
+  }
+  if (view === "briefings") renderBriefings();
 }
 
 function applyView() {
+  document.body.dataset.view = state.view;
   let enteringRoom = false;
   $$(".view").forEach((el) => {
     const hide = el.dataset.view !== state.view;
     if (el.dataset.view === "room" && el.hidden && !hide) enteringRoom = true;
     el.hidden = hide;
   });
-  if (enteringRoom) {
-    requestAnimationFrame(() => {
-      const win = $("#chatWindow");
-      if (win) win.scrollTop = win.scrollHeight;
-    });
-  }
-  $$(".ribbon-tab").forEach((el) => {
-    el.classList.toggle("is-active", el.dataset.view === state.view);
+  $$(".tab-btn").forEach((el) => {
+    const active = el.dataset.view === state.view;
+    el.classList.toggle("is-active", active);
+    if (active) el.setAttribute("aria-current", "page");
+    else el.removeAttribute("aria-current");
   });
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  if (enteringRoom) raf(scrollChatToEnd);
 }
 
 function readHash() {
   const raw = decodeURIComponent(location.hash.replace(/^#/, ""));
   if (!raw) return;
-  if (raw.startsWith("room")) {
+  if (raw.indexOf("room") === 0) {
     const room = raw.split("/")[1];
-    if (room && ROOMS.includes(room)) state.room = room;
+    if (room && ROOMS.indexOf(room) !== -1) state.room = room;
     state.view = "room";
-  } else if (raw.startsWith("briefings")) {
+  } else if (raw.indexOf("briefings") === 0) {
     state.view = "briefings";
     const day = raw.split("/")[1];
     if (day && /^\d{4}-\d{2}-\d{2}$/.test(day)) state.briefingDate = day;
-  } else if (["map", "tasks", "agents", "memos"].includes(raw)) {
+  } else if (["map", "tasks", "agents", "memos"].indexOf(raw) !== -1) {
     state.view = raw;
   }
 }
@@ -281,84 +372,84 @@ function render() {
 
 function renderConnection() {
   const badge = $("#connectionBadge");
-  const text = $(".badge-text", badge);
+  if (!badge) return;
+  const text = $(".conn-text", badge);
   const footer = $("#footerMode");
   if (store && store.mode === "supabase") {
     badge.dataset.mode = "online";
-    text.textContent = "실시간 연결됨 · Supabase";
-    footer.textContent = "실시간 연결 · 어느 기기에서든 같은 대화";
+    if (text) text.textContent = "실시간 연결";
+    if (footer) footer.textContent = "실시간 연결 · 어느 기기에서든 같은 대화";
   } else {
     badge.dataset.mode = "local";
-    text.textContent = "로컬 모드 · 이 기기에서만";
-    footer.textContent = "로컬 모드 · 이 브라우저에만 저장됩니다";
+    if (text) text.textContent = "이 기기에서만";
+    if (footer) footer.textContent = "로컬 모드 · 이 브라우저에만 저장됩니다";
   }
 }
 
-const ROOM_SPOTS = {
-  "지휘실": { x: 20, y: 82 },
-  "대회의실": { x: 57, y: 66 },
-  "작업실": { x: 20, y: 46 },
-  "라운지": { x: 79, y: 50 }
-};
+function agentsByRoom() {
+  const byRoom = {};
+  (state.data.agents || []).forEach((a) => {
+    const room = ROOMS.indexOf(a.room) !== -1 ? a.room : "대회의실";
+    if (!byRoom[room]) byRoom[room] = [];
+    byRoom[room].push(a);
+  });
+  return byRoom;
+}
 
 function renderMap() {
-  const layer = $("#avatarLayer");
   const agents = state.data.agents || [];
-  const byRoom = {};
-  agents.forEach((a) => {
-    const room = ROOMS.includes(a.room) ? a.room : "대회의실";
-    (byRoom[room] = byRoom[room] || []).push(a);
-  });
-
-  layer.innerHTML = agents
-    .map((agent) => {
-      const room = ROOMS.includes(agent.room) ? agent.room : "대회의실";
-      const spot = ROOM_SPOTS[room];
-      const group = byRoom[room];
-      const idx = group.indexOf(agent);
-      const spread = (idx - (group.length - 1) / 2) * 7;
-      const x = Math.max(6, Math.min(94, spot.x + spread));
-      const y = spot.y;
-      return (
-        `<img class="map-avatar" src="${avatarSrc(agent.name)}" alt="${esc(agent.name)}" data-name="${esc(agent.name)}" ` +
-        `onerror="this.onerror=null;this.src=window.__avatarFallback(this.dataset.name)" ` +
-        `style="left:${x}%; top:${y}%" title="${esc(agent.name)} · ${esc(room)}" />` +
-        `<span class="map-avatar-tag" style="left:${x}%; top:calc(${y}% + clamp(22px, 3vw, 36px))">${esc(agent.name)}</span>`
-      );
-    })
-    .join("");
+  const byRoom = agentsByRoom();
 
   $$(".room-occupants").forEach((el) => {
     const room = el.dataset.occupants;
     const list = byRoom[room] || [];
+    if (!list.length) {
+      el.innerHTML = '<span class="room-empty">비어 있음</span>';
+      return;
+    }
     el.innerHTML = list
-      .map((a) => `<img src="${avatarSrc(a.name)}" alt="${esc(a.name)}" title="${esc(a.name)}" data-name="${esc(a.name)}" onerror="this.onerror=null;this.src=window.__avatarFallback(this.dataset.name)" />`)
+      .map(
+        (a) =>
+          '<img src="' + avatarSrc(a.name) + '" alt="' + esc(a.name) + '" title="' + esc(a.name) + '" data-name="' + esc(a.name) +
+          '" onerror="this.onerror=null;this.src=window.__avatarFallback(this.dataset.name)" />'
+      )
       .join("");
   });
 
   $$(".room-hotspot").forEach((btn) => {
-    btn.classList.toggle("is-current", btn.dataset.room === state.room);
+    btn.classList.toggle("is-current", btn.dataset.room === state.room && state.room !== "작업실");
   });
 
   const legend = $("#mapLegendAgents");
-  legend.innerHTML = agents
-    .map((a) => {
-      const status = displayStatus(a);
-      return `<span class="legend-agent">${avatarHtml(a.name, "legend-avatar")}<b>${esc(a.name)}</b> · ${esc(a.room || "–")} <span class="mini-status ${status.cls}">${status.label}</span></span>`;
-    })
-    .join("");
+  if (legend) {
+    legend.innerHTML = agents
+      .map((a) => {
+        const status = displayStatus(a);
+        return (
+          '<span class="legend-agent">' +
+          avatarHtml(a.name, "legend-avatar") +
+          "<b>" + esc(a.name) + "</b>" +
+          '<span class="mini-status ' + status.cls + '">' + esc(status.label) + "</span>" +
+          "</span>"
+        );
+      })
+      .join("");
+    if (!agents.length) legend.innerHTML = '<span class="room-empty">아직 등록된 비서가 없어요</span>';
+  }
 
   const counts = {
-    "대기 중": state.data.tasks.filter((t) => t.status === "대기 중").length,
-    "진행 중": state.data.tasks.filter((t) => t.status === "진행 중").length
+    waiting: (state.data.tasks || []).filter((t) => t.status === "대기 중").length,
+    doing: (state.data.tasks || []).filter((t) => t.status === "진행 중").length
   };
-  $("#mapLegendNote").textContent =
-    `작업실: 대기 ${counts["대기 중"]}건 · 진행 ${counts["진행 중"]}건 · 마지막 대화 ${lastMessageText()}`;
+  const note = $("#mapLegendNote");
+  if (note) {
+    note.textContent = "작업실 · 대기 " + counts.waiting + "건 · 진행 " + counts.doing + "건 · 마지막 대화 " + lastMessageText();
+  }
 
   const sel = $("#myRoomSelect");
   if (sel) {
     const me = agents.find((a) => a.name === state.me) || agents.find((a) => a.id === "hyeona");
-    if (me && sel.value !== me.room) sel.value = me.room || "지휘실";
+    if (me && me.room && sel.value !== me.room) sel.value = me.room;
   }
 }
 
@@ -366,7 +457,7 @@ function lastMessageText() {
   const msgs = state.data.messages || [];
   if (!msgs.length) return "없음";
   const last = msgs[msgs.length - 1];
-  return `${fmtRelative(last.created_at)} (${esc(last.sender)})`;
+  return fmtRelative(last.created_at) + " (" + last.sender + ")";
 }
 
 function displayStatus(agent) {
@@ -377,83 +468,66 @@ function displayStatus(agent) {
   return { label: "오프라인", cls: "offline" };
 }
 
+/* ---------------- 회의실 ---------------- */
+
 function renderRoom() {
   $$(".room-chip").forEach((chip) => {
-    chip.classList.toggle("is-active", chip.dataset.room === state.room);
+    const active = chip.dataset.room === state.room;
+    chip.classList.toggle("is-active", active);
+    chip.setAttribute("aria-selected", active ? "true" : "false");
   });
 
   const list = $("#chatList");
   const empty = $("#chatEmpty");
+  if (!list) return;
+
   const msgs = (state.data.messages || []).filter((m) => (m.room || "대회의실") === state.room);
-  empty.hidden = msgs.length > 0;
+  roomMessages = msgs;
+  if (empty) empty.hidden = msgs.length > 0;
 
   let lastDate = "";
   const html = [];
-  msgs.forEach((m) => {
+  msgs.forEach((m, index) => {
     const dateLabel = fmtDate(m.created_at);
     if (dateLabel !== lastDate) {
       lastDate = dateLabel;
-      html.push(`<div class="chat-date">${esc(dateLabel)}</div>`);
+      html.push('<div class="chat-date">' + esc(dateLabel) + "</div>");
     }
     const mine = m.sender === state.me;
     html.push(
-      `<div class="message ${senderClass(m.sender)} ${mine ? "is-mine" : ""}">` +
+      '<div class="message ' + senderClass(m.sender) + (mine ? " is-mine" : "") + '">' +
         avatarHtml(m.sender, "message-avatar") +
-        `<div class="message-body">` +
-        `<div class="message-meta"><b>${esc(m.sender)}</b><span>${esc(fmtTime(m.created_at))}</span></div>` +
-        `<div class="bubble">${highlightMentions(m.body)}</div>` +
-        `</div></div>`
+        '<div class="message-body">' +
+        '<div class="message-meta">' +
+        "<b>" + esc(m.sender) + "</b>" +
+        "<time datetime=\"" + esc(m.created_at || "") + "\">" + esc(fmtTime(m.created_at)) + "</time>" +
+        '<button class="msg-copy" type="button" data-copy-msg="' + index + '" aria-label="이 메시지 복사" title="복사">' +
+        '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M15 6.5V5.5A2 2 0 0 0 13 3.5H5.5a2 2 0 0 0-2 2V13a2 2 0 0 0 2 2h1"/></svg>' +
+        "</button>" +
+        "</div>" +
+        '<div class="bubble">' + highlightMentions(m.body) + "</div>" +
+        "</div></div>"
     );
   });
 
   const win = $("#chatWindow");
-  const nearBottom = win.scrollHeight - win.scrollTop - win.clientHeight < 120;
+  const nearBottom = win ? win.scrollHeight - win.scrollTop - win.clientHeight < 140 : true;
   list.innerHTML = html.join("");
-  if (nearBottom) win.scrollTop = win.scrollHeight;
+  if (win && nearBottom) win.scrollTop = win.scrollHeight;
 }
 
-function taskCard(task) {
-  const statusCls = String(task.status || "대기 중").replace(/\s/g, "");
-  const editing = state.editingTask === task.id;
-  const result = task.result && task.result.trim()
-    ? `<div class="task-result">${esc(task.result)}</div>`
-    : "";
-
-  const editBlock = editing
-    ? `<form class="memo-edit" data-task-result="${esc(task.id)}">
-         <textarea name="result" rows="2" maxlength="400" placeholder="결과 요약을 적어 주세요">${esc(task.result || "")}</textarea>
-         <div class="task-actions">
-           <button class="btn btn-gold" type="submit">저장</button>
-           <button class="btn btn-ghost" type="button" data-cancel-task="${esc(task.id)}">취소</button>
-         </div>
-       </form>`
-    : "";
-
-  return `<article class="task-card status-${statusCls}">
-    <div class="task-top">
-      <h3 class="task-title">${esc(task.title)}</h3>
-      <span class="status-pill ${statusCls}">${esc(task.status || "대기 중")}</span>
-    </div>
-    ${task.detail ? `<p class="task-detail">${esc(task.detail)}</p>` : ""}
-    ${result}
-    ${editBlock}
-    <div class="task-meta">
-      <span class="assignee">${avatarHtml(task.assignee, "assignee-avatar")} ${esc(task.assignee || "–")}</span>
-      <span>요청 ${esc(fmtRelative(task.requested_at))}</span>
-      ${task.updated_at && task.status === "완료" ? `<span>완료 ${esc(fmtRelative(task.updated_at))}</span>` : ""}
-    </div>
-    <div class="task-actions">
-      <button class="btn btn-ghost" type="button" data-task-next="${esc(task.id)}">${nextStatusLabel(task.status)}</button>
-      <button class="btn btn-ghost" type="button" data-task-result-edit="${esc(task.id)}">${task.result ? "결과 고치기" : "결과 적기"}</button>
-      <button class="btn btn-ghost" type="button" data-task-delete="${esc(task.id)}">삭제</button>
-    </div>
-  </article>`;
+function scrollChatToEnd() {
+  const win = $("#chatWindow");
+  if (!win) return;
+  win.scrollTop = win.scrollHeight;
 }
 
-function nextStatusLabel(status) {
-  if (status === "대기 중") return "▶ 진행 시작";
-  if (status === "진행 중") return "✓ 완료로";
-  return "↺ 대기로";
+/* ---------------- 작업실 ---------------- */
+
+function statusKey(status) {
+  if (status === "진행 중") return "doing";
+  if (status === "완료") return "done";
+  return "waiting";
 }
 
 function nextStatus(status) {
@@ -462,75 +536,137 @@ function nextStatus(status) {
   return "대기 중";
 }
 
+function nextStatusLabel(status) {
+  if (status === "대기 중") return "▶ 진행 시작";
+  if (status === "진행 중") return "✓ 완료로";
+  return "↺ 대기로";
+}
+
+function taskCard(task) {
+  const key = statusKey(task.status);
+  const editing = state.editingTask === task.id;
+  const result = task.result && String(task.result).trim()
+    ? '<div class="task-result">' + esc(task.result) + "</div>"
+    : "";
+
+  const editBlock = editing
+    ? '<form class="memo-edit" data-task-result="' + esc(task.id) + '">' +
+        '<textarea name="result" rows="2" maxlength="400" placeholder="결과 요약을 적어 주세요">' + esc(task.result || "") + "</textarea>" +
+        '<div class="task-actions">' +
+        '<button class="btn btn-primary" type="submit">저장</button>' +
+        '<button class="btn btn-ghost" type="button" data-cancel-task="' + esc(task.id) + '">취소</button>' +
+        "</div></form>"
+    : "";
+
+  return (
+    '<article class="task-card">' +
+      '<div class="task-top">' +
+      '<h3 class="task-title">' + esc(task.title) + "</h3>" +
+      '<span class="status-pill status-' + key + '">' + esc(task.status || "대기 중") + "</span>" +
+      "</div>" +
+      (task.detail ? '<p class="task-detail">' + esc(task.detail) + "</p>" : "") +
+      result +
+      editBlock +
+      '<div class="task-meta">' +
+      '<span class="assignee">' + avatarHtml(task.assignee, "assignee-avatar") + esc(task.assignee || "–") + "</span>" +
+      "<span>요청 " + esc(fmtRelative(task.requested_at)) + "</span>" +
+      (task.updated_at && task.status === "완료" ? "<span>완료 " + esc(fmtRelative(task.updated_at)) + "</span>" : "") +
+      "</div>" +
+      '<div class="task-actions">' +
+      '<button class="btn btn-ghost" type="button" data-task-next="' + esc(task.id) + '">' + nextStatusLabel(task.status) + "</button>" +
+      '<button class="btn btn-ghost" type="button" data-task-result-edit="' + esc(task.id) + '">' + (task.result ? "결과 고치기" : "결과 적기") + "</button>" +
+      '<button class="btn btn-ghost" type="button" data-copy-task="' + esc(task.id) + '">복사</button>' +
+      '<button class="btn btn-ghost" type="button" data-task-delete="' + esc(task.id) + '">삭제</button>' +
+      "</div>" +
+      "</article>"
+  );
+}
+
 function renderTasks() {
   const grid = $("#taskGrid");
+  if (!grid) return;
   const tasks = state.data.tasks || [];
   const filtered = state.filter === "전체" ? tasks : tasks.filter((t) => t.status === state.filter);
+
   grid.innerHTML = filtered.map(taskCard).join("");
-  $("#taskCount").textContent = `전체 ${tasks.length}건 · 보기 ${filtered.length}건`;
-  $("#taskEmpty").hidden = filtered.length > 0;
+
+  const count = $("#taskCount");
+  if (count) count.textContent = "전체 " + tasks.length + "건 · 보기 " + filtered.length + "건";
+
+  const empty = $("#taskEmpty");
+  if (empty) empty.hidden = filtered.length > 0;
+
   $$(".filter-chip").forEach((chip) => chip.classList.toggle("is-active", chip.dataset.filter === state.filter));
+  $$(".chip-count").forEach((el) => {
+    const key = el.dataset.count;
+    el.textContent = String(key === "전체" ? tasks.length : tasks.filter((t) => t.status === key).length);
+  });
 }
+
+/* ---------------- 비서현황 ---------------- */
 
 function statusDetail(agent, status) {
   const raw = String(agent.status || "").trim();
   if (!raw || raw === status.label) return "";
-  /* 온라인/대기/오프라인 같은 상태어는 이미 계산해 보여 주므로 덧붙이지 않는다 */
-  if (["온라인", "대기", "오프라인"].includes(raw)) return "";
+  if (["온라인", "대기", "오프라인"].indexOf(raw) !== -1) return "";
   return " · " + raw;
 }
 
 function renderAgents() {
   const grid = $("#agentGrid");
+  if (!grid) return;
   const agents = state.data.agents || [];
-  const myMessages = (state.data.messages || []).filter((m) => m.sender === state.me).length;
 
   grid.innerHTML = agents
     .map((a) => {
       const status = displayStatus(a);
       const openTasks = (state.data.tasks || []).filter((t) => t.assignee === a.name && t.status !== "완료").length;
+      const hasUsage = a.id === "oi" || a.id === "jaehyeon";
       const usage = usageFor(a.id);
-      const usageRow = a.id === "oi" || a.id === "jaehyeon"
-        ? `<div class="agent-usage" aria-label="${esc(usageAria(a.name, usage))}">
-             <span class="agent-usage-label">사용량(추정)</span>
-             ${pipsHtml(usage)}
-             <span class="usage-num${usage.unknown ? " is-unknown" : ""}">${esc(usageText(usage))}</span>
-             ${usage.unknown ? `<span class="usage-tag">타인 계정</span>` : usage.stale ? `<span class="usage-tag">04시 리셋 후 기록 없음</span>` : ""}
-           </div>`
+      const aria = usageAria(a.name, usage);
+      const usageRow = hasUsage
+        ? '<div class="agent-usage" role="group" aria-label="' + esc(aria) + '">' +
+            '<span class="agent-usage-label">사용량(추정)</span>' +
+            meterHtml(usage, aria) +
+            '<span class="usage-num' + (usage.unknown ? " is-unknown" : "") + '">' + esc(usageText(usage)) + "</span>" +
+            (usage.unknown
+              ? '<span class="usage-tag">타인 계정</span>'
+              : usage.stale
+                ? '<span class="usage-tag">리셋 후 기록 없음</span>'
+                : "") +
+            "</div>"
         : "";
-      return `<article class="agent-card">
-        <div class="agent-head">
-          ${avatarHtml(a.name, "agent-portrait")}
-          <div>
-            <h3 class="agent-name">${esc(a.name)}</h3>
-            <p class="agent-role">${esc(a.role || "")}</p>
-          </div>
-        </div>
-        <span class="agent-status ${status.cls}"><span class="dot"></span>${status.label}${esc(statusDetail(a, status))}</span>
-        <div class="agent-facts">
-          <div><span>최근 확인</span><span>${esc(fmtRelative(a.last_seen))}</span></div>
-          <div><span>지금 있는 방</span><span>${esc(a.room || "–")}</span></div>
-          <div><span>감시 주기</span><span>${esc(a.watch_interval || "5분")}</span></div>
-          <div><span>맡은 일</span><span>${openTasks}건 진행 중</span></div>
-        </div>
-        ${usageRow}
-        ${usageRow ? `<p class="agent-usage-note">04시 리셋 · 추정치 · 실제 잔량은 앱 '내 피클' 탭</p>` : ""}
-        <div class="agent-actions">
-          <button class="btn btn-ghost" type="button" data-agent-touch="${esc(a.id)}">지금 확인함</button>
-          ${
-            a.id === "oi" || a.id === "jaehyeon"
-              ? `<button class="btn btn-ghost" type="button" data-agent-move="${esc(a.id)}">자리 옮기기</button>`
-              : ""
-          }
-        </div>
-      </article>`;
+
+      return (
+        '<article class="agent-card">' +
+          '<div class="agent-head">' +
+          avatarHtml(a.name, "agent-portrait") +
+          "<div>" +
+          '<h3 class="agent-name">' + esc(a.name) + "</h3>" +
+          '<p class="agent-role">' + esc(a.role || "") + "</p>" +
+          "</div></div>" +
+          '<span class="agent-status ' + status.cls + '"><span class="dot" aria-hidden="true"></span>' + esc(status.label) + esc(statusDetail(a, status)) + "</span>" +
+          '<div class="agent-facts">' +
+          "<div><span>최근 확인</span><span>" + esc(fmtRelative(a.last_seen)) + "</span></div>" +
+          "<div><span>지금 있는 방</span><span>" + esc(a.room || "–") + "</span></div>" +
+          "<div><span>감시 주기</span><span>" + esc(a.watch_interval || "5분") + "</span></div>" +
+          "<div><span>맡은 일</span><span>" + openTasks + "건 진행 중</span></div>" +
+          "</div>" +
+          usageRow +
+          (usageRow ? '<p class="agent-usage-note">04시 리셋 · 추정치 · 실제 잔량은 앱 \'내 피클\' 탭</p>' : "") +
+          '<div class="agent-actions">' +
+          '<button class="btn btn-ghost" type="button" data-agent-touch="' + esc(a.id) + '">지금 확인함</button>' +
+          (hasUsage
+            ? '<button class="btn btn-ghost" type="button" data-agent-move="' + esc(a.id) + '">자리 옮기기</button>'
+            : "") +
+          "</div>" +
+          "</article>"
+      );
     })
     .join("");
-
-  // 현아 카드에 내 활동 수 표시용 (간단)
-  const meCard = grid.querySelector(".agent-card:first-child");
-  if (meCard && myMessages) meCard.dataset.mine = String(myMessages);
 }
+
+/* ---------------- 메모 ---------------- */
 
 function realMemos() {
   return (state.data.memos || []).filter((m) => !isReservedMemoTitle(m.title));
@@ -538,34 +674,37 @@ function realMemos() {
 
 function renderMemos() {
   const grid = $("#memoGrid");
+  if (!grid) return;
   const memos = realMemos();
-  $("#memoEmpty").hidden = memos.length > 0;
+  const empty = $("#memoEmpty");
+  if (empty) empty.hidden = memos.length > 0;
 
   grid.innerHTML = memos
     .map((m) => {
       if (state.editingMemo === m.id) {
-        return `<article class="memo-card">
-          <form class="memo-edit" data-memo-edit="${esc(m.id)}">
-            <input type="text" name="title" maxlength="60" value="${esc(m.title || "")}" placeholder="제목" />
-            <textarea name="body" rows="4" maxlength="1000" placeholder="내용">${esc(m.body || "")}</textarea>
-            <div class="memo-buttons">
-              <button class="btn btn-gold" type="submit">저장</button>
-              <button class="btn btn-ghost" type="button" data-memo-cancel="${esc(m.id)}">취소</button>
-            </div>
-          </form>
-        </article>`;
+        return (
+          '<article class="memo-card">' +
+            '<form class="memo-edit" data-memo-edit="' + esc(m.id) + '">' +
+            '<input type="text" name="title" maxlength="60" value="' + esc(m.title || "") + '" placeholder="제목" />' +
+            '<textarea name="body" rows="4" maxlength="1000" placeholder="내용">' + esc(m.body || "") + "</textarea>" +
+            '<div class="memo-buttons">' +
+            '<button class="btn btn-primary" type="submit">저장</button>' +
+            '<button class="btn btn-ghost" type="button" data-memo-cancel="' + esc(m.id) + '">취소</button>' +
+            "</div></form></article>"
+        );
       }
-      return `<article class="memo-card">
-        <h3 class="memo-title">${esc(m.title || "(제목 없음)")}</h3>
-        <p class="memo-body">${esc(m.body || "")}</p>
-        <div class="memo-meta">
-          <span class="who">${avatarHtml(m.author, "memo-avatar")} ${esc(m.author || "현아")} · ${esc(fmtRelative(m.updated_at || m.created_at))}</span>
-          <span class="memo-buttons">
-            <button type="button" data-memo-edit-btn="${esc(m.id)}">고치기</button>
-            <button type="button" data-memo-delete="${esc(m.id)}">지우기</button>
-          </span>
-        </div>
-      </article>`;
+      return (
+        '<article class="memo-card">' +
+          '<h3 class="memo-title">' + esc(m.title || "(제목 없음)") + "</h3>" +
+          '<p class="memo-body">' + esc(m.body || "") + "</p>" +
+          '<div class="memo-meta">' +
+          '<span class="who">' + avatarHtml(m.author, "memo-avatar") + esc(m.author || "현아") + " · " + esc(fmtRelative(m.updated_at || m.created_at)) + "</span>" +
+          '<span class="memo-buttons">' +
+          '<button type="button" data-memo-edit-btn="' + esc(m.id) + '">고치기</button>' +
+          '<button type="button" data-copy-memo="' + esc(m.id) + '">복사</button>' +
+          '<button type="button" data-memo-delete="' + esc(m.id) + '">지우기</button>' +
+          "</span></div></article>"
+      );
     })
     .join("");
 }
@@ -587,36 +726,36 @@ function renderBriefingMd(text) {
   const lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
   const html = [];
   let para = [];
-  let list = null; // { tag: "ul" | "ol", start: 1, items: [{ html, sub }], child: { items: [] } | null }
+  let list = null;
   let quote = [];
-  let pre = null; // 펜스 블록 줄 모음
+  let pre = null;
 
   const flushPara = () => {
     if (para.length) {
-      html.push(`<p>${para.map(mdInline).join("<br>")}</p>`);
+      html.push("<p>" + para.map(mdInline).join("<br>") + "</p>");
       para = [];
     }
   };
   const flushChild = () => {
     if (list && list.child && list.child.items.length && list.items.length) {
       const last = list.items[list.items.length - 1];
-      last.sub = `<ul class="sub-list">${list.child.items.map((i) => `<li>${i}</li>`).join("")}</ul>`;
+      last.sub = '<ul class="sub-list">' + list.child.items.map((i) => "<li>" + i + "</li>").join("") + "</ul>";
       list.child = null;
     }
   };
   const flushList = () => {
     if (list) {
       flushChild();
-      const attrs = list.tag === "ol" && list.start > 1 ? ` start="${list.start}"` : "";
+      const attrs = list.tag === "ol" && list.start > 1 ? ' start="' + list.start + '"' : "";
       html.push(
-        `<${list.tag}${attrs}>${list.items.map((i) => `<li>${i.html}${i.sub || ""}</li>`).join("")}</${list.tag}>`
+        "<" + list.tag + attrs + ">" + list.items.map((i) => "<li>" + i.html + (i.sub || "") + "</li>").join("") + "</" + list.tag + ">"
       );
       list = null;
     }
   };
   const flushQuote = () => {
     if (quote.length) {
-      html.push(`<blockquote>${quote.map(mdInline).join("<br>")}</blockquote>`);
+      html.push("<blockquote>" + quote.map(mdInline).join("<br>") + "</blockquote>");
       quote = [];
     }
   };
@@ -630,7 +769,7 @@ function renderBriefingMd(text) {
     const line = raw.replace(/\s+$/, "");
     if (pre) {
       if (/^```/.test(line)) {
-        html.push(`<pre>${esc(pre.join("\n"))}</pre>`);
+        html.push("<pre>" + esc(pre.join("\n")) + "</pre>");
         pre = null;
       } else pre.push(raw);
       return;
@@ -648,7 +787,7 @@ function renderBriefingMd(text) {
     if (h) {
       flushAll();
       const lv = Math.min(6, h[1].length + 1);
-      html.push(`<h${lv}>${mdInline(h[2])}</h${lv}>`);
+      html.push("<h" + lv + ">" + mdInline(h[2]) + "</h" + lv + ">");
       return;
     }
     if (/^([-*_])\1{2,}$/.test(line.trim())) {
@@ -710,7 +849,7 @@ function renderBriefingMd(text) {
   flushPara();
   flushList();
   flushQuote();
-  if (pre) html.push(`<pre>${esc(pre.join("\n"))}</pre>`);
+  if (pre) html.push("<pre>" + esc(pre.join("\n")) + "</pre>");
   return html.join("\n");
 }
 
@@ -721,17 +860,19 @@ function todayKst(date = new Date()) {
 }
 
 function briefingLabel(dateStr) {
-  const [y, m, d] = String(dateStr).split("-").map(Number);
-  const dt = new Date(Date.UTC(y, (m || 1) - 1, d || 1));
+  const parts = String(dateStr).split("-").map(Number);
+  const y = parts[0];
+  const m = parts[1] || 1;
+  const d = parts[2] || 1;
+  const dt = new Date(Date.UTC(y, m - 1, d));
   const weekday = WEEKDAY_KR[dt.getUTCDay()] || "";
   return {
-    short: `${m}/${d}`,
-    weekday,
-    full: `${dateStr} (${weekday})`
+    short: m + "/" + d,
+    weekday: weekday,
+    full: dateStr + " (" + weekday + ")"
   };
 }
 
-/* 날짜별 브리핑 행 — 최신 날짜가 앞 */
 function briefingsList() {
   return (state.data.memos || [])
     .map((m) => ({ ...m, date: parseBriefingDate(m.title) }))
@@ -745,21 +886,96 @@ function currentBriefing() {
   return list.find((b) => b.date === state.briefingDate) || list[0];
 }
 
+/* 본문에서 복사용 평문을 뽑는다 (블록 단위 줄바꿈 유지) */
+function plainText(node) {
+  if (!node) return "";
+  if (node.nodeType === 3) return String(node.nodeValue || "").replace(/\s+/g, " ");
+  if (node.nodeType !== 1) return "";
+  const tag = node.tagName.toUpperCase();
+  if (tag === "BR" || tag === "HR") return "\n";
+  if (tag === "PRE") return String(node.textContent || "") + "\n\n";
+  if (tag === "LI") return "- " + childText(node) + "\n";
+  if (tag === "P" || tag === "BLOCKQUOTE" || /^H[1-6]$/.test(tag)) return childText(node).trim() + "\n\n";
+  if (tag === "UL" || tag === "OL") return childText(node) + "\n";
+  return childText(node);
+}
+
+function childText(node) {
+  return Array.prototype.map.call(node.childNodes, plainText).join("");
+}
+
+function normalizeText(value) {
+  return String(value || "")
+    .replace(/\u00a0/g, " ")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/* 섹션 카드로 나누고 제목 옆에 복사 버튼을 붙인다 */
+function buildBriefingBody(container, markdown) {
+  container.innerHTML = renderBriefingMd(markdown);
+  state.briefingSections = [];
+
+  const groups = [];
+  let current = null;
+  Array.prototype.slice.call(container.childNodes).forEach((node) => {
+    const isHeading = node.nodeType === 1 && (node.tagName === "H2" || node.tagName === "H3");
+    if (isHeading) {
+      current = { heading: node, nodes: [node] };
+      groups.push(current);
+    } else {
+      if (!current) {
+        current = { heading: null, nodes: [] };
+        groups.push(current);
+      }
+      current.nodes.push(node);
+    }
+  });
+
+  groups.forEach((group, index) => {
+    const text = normalizeText(group.nodes.map(plainText).join(""));
+    state.briefingSections[index] = text;
+    if (!group.heading) return;
+
+    const section = document.createElement("section");
+    section.className = "bsec";
+    container.insertBefore(section, group.nodes[0]);
+    group.nodes.forEach((node) => section.appendChild(node));
+
+    const heading = group.heading;
+    const label = document.createElement("span");
+    while (heading.firstChild) label.appendChild(heading.firstChild);
+    heading.appendChild(label);
+
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "sec-copy";
+    button.setAttribute("data-sec-copy", String(index));
+    button.setAttribute("aria-label", "이 섹션 복사");
+    button.textContent = "복사";
+    heading.appendChild(button);
+  });
+}
+
 function renderBriefings() {
   const dates = $("#briefingDates");
   if (!dates) return;
   const sheet = $("#briefingSheet");
+  const body = $("#briefingBody");
   const empty = $("#briefingEmpty");
   const copyBtn = $("#copyBriefing");
   const count = $("#briefingCount");
+  const label = $("#briefingDateLabel");
   const list = briefingsList();
 
   if (!list.length) {
     dates.innerHTML = "";
-    sheet.hidden = true;
-    empty.hidden = false;
-    count.textContent = "";
+    if (sheet) sheet.hidden = true;
+    if (empty) empty.hidden = false;
+    if (count) count.textContent = "";
     if (copyBtn) copyBtn.disabled = true;
+    state.briefingSections = [];
     return;
   }
 
@@ -767,134 +983,170 @@ function renderBriefings() {
     state.briefingDate = list[0].date;
   }
   const current = currentBriefing();
-  sheet.hidden = false;
-  empty.hidden = true;
+  if (sheet) sheet.hidden = false;
+  if (empty) empty.hidden = true;
   if (copyBtn) copyBtn.disabled = false;
 
   const today = todayKst();
   const yesterday = todayKst(new Date(Date.now() - 86400000));
-  const total = list.length;
-  count.textContent = `등록 ${total}일 · 최신 ${briefingLabel(list[0].date).short}`;
+  if (count) count.textContent = "등록 " + list.length + "일 · 최신 " + briefingLabel(list[0].date).short;
 
   dates.innerHTML = list
     .map((b) => {
       const lb = briefingLabel(b.date);
-      const tag = b.date === today ? "<em>오늘</em>" : b.date === yesterday ? "<em>어제</em>" : "";
+      const badge = b.date === today ? "<em>오늘</em>" : b.date === yesterday ? "<em>어제</em>" : "";
       const active = b.date === current.date;
       return (
-        `<button class="date-chip${active ? " is-active" : ""}" data-briefing-date="${esc(b.date)}" role="tab" ` +
-        `type="button" aria-selected="${active ? "true" : "false"}" title="${esc(lb.full)}">` +
-        `<b>${esc(lb.short)}</b><span>${esc(lb.weekday)}</span>${tag}</button>`
+        '<button class="date-chip' + (active ? " is-active" : "") + '" data-briefing-date="' + esc(b.date) + '" role="tab" ' +
+        'type="button" aria-selected="' + (active ? "true" : "false") + '" title="' + esc(lb.full) + '">' +
+        "<b>" + esc(lb.short) + "</b><span>" + esc(lb.weekday) + "</span>" + badge + "</button>"
       );
     })
     .join("");
 
-  $("#briefingDateLabel").textContent = briefingLabel(current.date).full;
-  $("#briefingBody").innerHTML = renderBriefingMd(current.body);
+  if (label) label.textContent = briefingLabel(current.date).full;
+  if (body) buildBriefingBody(body, current.body);
+}
+
+function briefingPlainText() {
+  const body = $("#briefingBody");
+  if (!body) return "";
+  return normalizeText(Array.prototype.map.call(body.childNodes, plainText).join(""));
 }
 
 function copyBriefingText() {
   const b = currentBriefing();
-  if (!b) return;
-  return `☀️ ${briefingLabel(b.date).full} 아침 브리핑\n\n${String(b.body || "").trim()}`;
+  if (!b) return "";
+  const rendered = briefingPlainText();
+  const source = rendered || String(b.body || "").trim();
+  return "☀️ " + briefingLabel(b.date).full + " 아침 브리핑\n\n" + source;
 }
 
 /* ---------------- 이벤트 ---------------- */
 
+function insertAtCursor(input, text) {
+  const start = input.selectionStart == null ? input.value.length : input.selectionStart;
+  const end = input.selectionEnd == null ? start : input.selectionEnd;
+  const before = input.value.slice(0, start);
+  const after = input.value.slice(end);
+  const sep = before && !/\s$/.test(before) ? " " : "";
+  input.value = before + sep + text + after;
+  const pos = input.value.length;
+  input.focus();
+  try {
+    input.setSelectionRange(pos, pos);
+  } catch (err) {
+    /* ignore */
+  }
+}
+
 function wireEvents() {
-  // 탭
-  $$(".ribbon-tab").forEach((tab) => {
+  /* 탭 */
+  $$(".tab-btn").forEach((tab) => {
     tab.addEventListener("click", () => goto(tab.dataset.view));
   });
 
-  // 오피스 맵
+  /* 오피스 맵 */
   $$(".room-hotspot").forEach((btn) => {
     btn.addEventListener("click", () => {
-      state.room = btn.dataset.room;
-      goto(`room?room=${encodeURIComponent(state.room)}`);
+      const room = btn.dataset.room;
+      if (room === "작업실") {
+        goto("tasks");
+        return;
+      }
+      state.room = room;
+      goto("room?room=" + encodeURIComponent(room));
     });
-  });
-
-  $$("[data-goto]").forEach((btn) => {
-    btn.addEventListener("click", () => goto(btn.dataset.goto));
   });
 
   const recenter = $("#recenterMap");
   if (recenter) {
     recenter.addEventListener("click", () => {
       renderMap();
-      toast("비서실 자리를 다시 그렸어요 ✨");
+      toast("비서실 자리를 다시 그렸어요");
     });
   }
 
   const myRoom = $("#myRoomSelect");
   if (myRoom) {
     myRoom.addEventListener("change", async () => {
-      const me = (state.data.agents || []).find((a) => a.name === state.me) || { id: "hyeona" };
-      await store.touchAgent(me.id, { room: myRoom.value });
-      toast(`내 자리를 ${myRoom.value}(으)로 옮겼어요`);
+      const me = (state.data.agents || []).find((a) => a.name === state.me) || (state.data.agents || []).find((a) => a.id === "hyeona");
+      if (!me) {
+        toast("내 자리를 옮기려면 비서현황에 내 카드가 있어야 해요");
+        return;
+      }
+      try {
+        await store.touchAgent(me.id, { room: myRoom.value });
+        toast("내 자리를 " + myRoom.value + "(으)로 옮겼어요");
+      } catch (err) {
+        toast("자리를 옮기지 못했어요: " + (err && err.message ? err.message : err));
+      }
     });
   }
 
-  // 회의실 방 전환
+  /* 회의실 */
   $$(".room-chip").forEach((chip) => {
     chip.addEventListener("click", () => {
       state.room = chip.dataset.room;
-      history.replaceState(null, "", `#room/${encodeURIComponent(state.room)}`);
+      history.replaceState(null, "", "#room/" + encodeURIComponent(state.room));
       renderRoom();
       renderMap();
     });
   });
 
-  // 멘션 버튼
   $$(".mention-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       const input = $("#messageInput");
-      const text = btn.dataset.mention;
-      const start = input.selectionStart ?? input.value.length;
-      const before = input.value.slice(0, start);
-      const after = input.value.slice(input.selectionEnd ?? start);
-      const sep = before && !/\s$/.test(before) ? " " : "";
-      input.value = before + sep + text + after;
-      input.focus();
-      input.setSelectionRange(input.value.length, input.value.length);
+      if (!input) return;
+      insertAtCursor(input, btn.dataset.mention);
     });
   });
 
-  // 메시지 전송
   const form = $("#messageForm");
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const input = $("#messageInput");
-    const body = input.value.trim();
-    if (!body) return;
-    const sender = $("#senderSelect").value;
-    const mentions = parseMentions(body);
-    input.value = "";
-    try {
-      await store.sendMessage({ room: state.room, sender, body, mentions });
-      const targets = mentions.filter((m) => m !== "all" && m !== sender);
-      if (targets.length) toast(`${targets.join(", ")}에게 전달했어요 · 감시 작업이 확인합니다`);
-      else if (mentions.includes("all")) toast("모두에게 전달했어요 🔔");
-    } catch (err) {
-      toast("전송하지 못했어요: " + (err && err.message ? err.message : err));
-    }
-  });
-
-  $("#messageInput").addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+  if (form) {
+    form.addEventListener("submit", async (e) => {
       e.preventDefault();
-      $("#messageForm").requestSubmit();
-    }
-  });
+      const input = $("#messageInput");
+      const body = input.value.trim();
+      if (!body) return;
+      const senderSelect = $("#senderSelect");
+      const sender = senderSelect ? senderSelect.value : state.me;
+      const mentions = parseMentions(body);
+      input.value = "";
+      try {
+        await store.sendMessage({ room: state.room, sender: sender, body: body, mentions: mentions });
+        const targets = mentions.filter((m) => m !== "all" && m !== sender);
+        if (targets.length) toast(targets.join(", ") + "에게 전달했어요 · 감시 작업이 확인합니다");
+        else if (mentions.indexOf("all") !== -1) toast("모두에게 전달했어요");
+        else toast("보냈어요");
+        raf(scrollChatToEnd);
+      } catch (err) {
+        input.value = body;
+        toast("전송하지 못했어요: " + (err && err.message ? err.message : err));
+      }
+    });
+  }
 
-  $("#senderSelect").addEventListener("change", () => {
-    state.me = $("#senderSelect").value;
-    setMe(state.me);
-    render();
-  });
+  const messageInput = $("#messageInput");
+  if (messageInput) {
+    messageInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+        e.preventDefault();
+        if (form) form.requestSubmit();
+      }
+    });
+  }
 
-  // 작업실
+  const senderSelect = $("#senderSelect");
+  if (senderSelect) {
+    senderSelect.addEventListener("change", () => {
+      state.me = senderSelect.value;
+      setMe(state.me);
+      render();
+    });
+  }
+
+  /* 작업실 */
   $$(".filter-chip").forEach((chip) => {
     chip.addEventListener("click", () => {
       state.filter = chip.dataset.filter;
@@ -902,166 +1154,264 @@ function wireEvents() {
     });
   });
 
-  $("#taskGrid").addEventListener("click", async (e) => {
-    const nextBtn = e.target.closest("[data-task-next]");
-    const resultBtn = e.target.closest("[data-task-result-edit]");
-    const cancelBtn = e.target.closest("[data-cancel-task]");
-    const delBtn = e.target.closest("[data-task-delete]");
+  const taskGrid = $("#taskGrid");
+  if (taskGrid) {
+    taskGrid.addEventListener("click", async (e) => {
+      const nextBtn = e.target.closest("[data-task-next]");
+      const resultBtn = e.target.closest("[data-task-result-edit]");
+      const cancelBtn = e.target.closest("[data-cancel-task]");
+      const delBtn = e.target.closest("[data-task-delete]");
 
-    if (nextBtn) {
-      const id = nextBtn.dataset.taskNext;
-      const task = (state.data.tasks || []).find((t) => t.id === id);
-      if (!task) return;
-      const nxt = nextStatus(task.status);
-      const patch = { status: nxt };
-      if (nxt === "진행 중" && !task.result) {
-        patch.result = `${task.assignee || "비서"}가 실행하겠습니다 — ${fmtTime(new Date())} 시작`;
+      if (nextBtn) {
+        const id = nextBtn.dataset.taskNext;
+        const task = (state.data.tasks || []).find((t) => t.id === id);
+        if (!task) return;
+        const nxt = nextStatus(task.status);
+        const patch = { status: nxt };
+        if (nxt === "진행 중" && !task.result) {
+          patch.result = (task.assignee || "비서") + "가 실행하겠습니다 — " + fmtTime(new Date()) + " 시작";
+        }
+        try {
+          await store.updateTask(id, patch);
+          toast(task.title + " → " + nxt);
+        } catch (err) {
+          toast("상태를 바꾸지 못했어요: " + (err && err.message ? err.message : err));
+        }
       }
-      await store.updateTask(id, patch);
-      toast(`${task.title} → ${nxt}`);
-    }
 
-    if (resultBtn) {
-      state.editingTask = state.editingTask === resultBtn.dataset.taskResultEdit ? null : resultBtn.dataset.taskResultEdit;
-      renderTasks();
-    }
+      if (resultBtn) {
+        const id = resultBtn.dataset.taskResultEdit;
+        state.editingTask = state.editingTask === id ? null : id;
+        renderTasks();
+      }
 
-    if (cancelBtn) {
+      if (cancelBtn) {
+        state.editingTask = null;
+        renderTasks();
+      }
+
+      if (delBtn) {
+        const task = (state.data.tasks || []).find((t) => t.id === delBtn.dataset.taskDelete);
+        if (!task) return;
+        if (!confirm('"' + task.title + '" 작업을 지울까요?')) return;
+        try {
+          await store.deleteTask(task.id);
+          toast("작업을 지웠어요");
+        } catch (err) {
+          toast("지우지 못했어요: " + (err && err.message ? err.message : err));
+        }
+      }
+    });
+
+    taskGrid.addEventListener("submit", async (e) => {
+      const target = e.target.closest("[data-task-result]");
+      if (!target) return;
+      e.preventDefault();
+      const id = target.dataset.taskResult;
+      const area = target.querySelector("textarea[name=result]");
+      const result = area ? area.value.trim() : "";
       state.editingTask = null;
-      renderTasks();
-    }
-
-    if (delBtn) {
-      const task = (state.data.tasks || []).find((t) => t.id === delBtn.dataset.taskDelete);
-      if (!task) return;
-      if (!confirm(`"${task.title}" 작업을 지울까요?`)) return;
-      await store.deleteTask(task.id);
-      toast("작업을 지웠어요");
-    }
-  });
-
-  $("#taskGrid").addEventListener("submit", async (e) => {
-    const form = e.target.closest("[data-task-result]");
-    if (!form) return;
-    e.preventDefault();
-    const id = form.dataset.taskResult;
-    const result = form.querySelector("textarea[name=result]").value.trim();
-    state.editingTask = null;
-    await store.updateTask(id, { result, status: "완료" });
-    toast("결과를 남기고 완료로 옮겼어요 ✓");
-  });
-
-  $("#taskForm").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const title = $("#taskTitle").value.trim();
-    if (!title) return;
-    await store.addTask({
-      title,
-      detail: $("#taskDetail").value.trim(),
-      assignee: $("#taskAssignee").value,
-      status: $("#taskStatus").value
+      try {
+        await store.updateTask(id, { result: result, status: "완료" });
+        toast("결과를 남기고 완료로 옮겼어요");
+      } catch (err) {
+        toast("저장하지 못했어요: " + (err && err.message ? err.message : err));
+      }
     });
-    $("#taskTitle").value = "";
-    $("#taskDetail").value = "";
-    $("#newTaskBox").removeAttribute("open");
-    state.filter = "전체";
-    renderTasks();
-    toast("작업을 등록했어요 📜");
-  });
+  }
 
-  // 비서현황
-  $("#agentGrid").addEventListener("click", async (e) => {
-    const touchBtn = e.target.closest("[data-agent-touch]");
-    const moveBtn = e.target.closest("[data-agent-move]");
-    if (touchBtn) {
-      await store.touchAgent(touchBtn.dataset.agentTouch, { last_seen: new Date().toISOString() });
-      toast("확인 시각을 새로 찍었어요");
-    }
-    if (moveBtn) {
-      const agent = (state.data.agents || []).find((a) => a.id === moveBtn.dataset.agentMove);
-      if (!agent) return;
-      const idx = ROOMS.indexOf(agent.room);
-      const nextRoom = ROOMS[(idx + 1) % ROOMS.length];
-      await store.touchAgent(agent.id, { room: nextRoom });
-      toast(`${agent.name} → ${nextRoom}`);
-    }
-  });
+  const taskForm = $("#taskForm");
+  if (taskForm) {
+    taskForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const titleInput = $("#taskTitle");
+      const detailInput = $("#taskDetail");
+      const title = titleInput.value.trim();
+      if (!title) return;
+      try {
+        await store.addTask({
+          title: title,
+          detail: detailInput.value.trim(),
+          assignee: $("#taskAssignee").value,
+          status: $("#taskStatus").value
+        });
+        titleInput.value = "";
+        detailInput.value = "";
+        const box = $("#newTaskBox");
+        if (box) box.removeAttribute("open");
+        state.filter = "전체";
+        renderTasks();
+        toast("작업을 등록했어요");
+      } catch (err) {
+        toast("등록하지 못했어요: " + (err && err.message ? err.message : err));
+      }
+    });
+  }
 
-  // 메모
-  $("#memoForm").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const title = $("#memoTitle").value.trim();
-    const body = $("#memoBody").value.trim();
-    if (!title && !body) return;
-    await store.addMemo({ title, body, author: $("#memoAuthor").value });
-    $("#memoTitle").value = "";
-    $("#memoBody").value = "";
-    toast("메모를 붙였어요 ✒️");
-  });
+  /* 비서현황 */
+  const agentGrid = $("#agentGrid");
+  if (agentGrid) {
+    agentGrid.addEventListener("click", async (e) => {
+      const touchBtn = e.target.closest("[data-agent-touch]");
+      const moveBtn = e.target.closest("[data-agent-move]");
 
-  $("#memoGrid").addEventListener("click", async (e) => {
-    const editBtn = e.target.closest("[data-memo-edit-btn]");
-    const delBtn = e.target.closest("[data-memo-delete]");
-    const cancelBtn = e.target.closest("[data-memo-cancel]");
+      if (touchBtn) {
+        try {
+          await store.touchAgent(touchBtn.dataset.agentTouch, { last_seen: new Date().toISOString() });
+          toast("확인 시각을 새로 찍었어요");
+        } catch (err) {
+          toast("확인 시각을 남기지 못했어요");
+        }
+      }
 
-    if (editBtn) {
-      state.editingMemo = editBtn.dataset.memoEditBtn;
-      renderMemos();
-    }
-    if (cancelBtn) {
+      if (moveBtn) {
+        const agent = (state.data.agents || []).find((a) => a.id === moveBtn.dataset.agentMove);
+        if (!agent) return;
+        const idx = ROOMS.indexOf(agent.room);
+        const nextRoom = ROOMS[(idx + 1) % ROOMS.length];
+        try {
+          await store.touchAgent(agent.id, { room: nextRoom });
+          toast(agent.name + " → " + nextRoom);
+        } catch (err) {
+          toast("자리를 옮기지 못했어요");
+        }
+      }
+    });
+  }
+
+  /* 메모 */
+  const memoForm = $("#memoForm");
+  if (memoForm) {
+    memoForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const titleInput = $("#memoTitle");
+      const bodyInput = $("#memoBody");
+      const title = titleInput.value.trim();
+      const body = bodyInput.value.trim();
+      if (!title && !body) return;
+      try {
+        await store.addMemo({ title: title, body: body, author: $("#memoAuthor").value });
+        titleInput.value = "";
+        bodyInput.value = "";
+        toast("메모를 붙였어요");
+      } catch (err) {
+        toast("메모를 붙이지 못했어요: " + (err && err.message ? err.message : err));
+      }
+    });
+  }
+
+  const memoGrid = $("#memoGrid");
+  if (memoGrid) {
+    memoGrid.addEventListener("click", async (e) => {
+      const editBtn = e.target.closest("[data-memo-edit-btn]");
+      const delBtn = e.target.closest("[data-memo-delete]");
+      const cancelBtn = e.target.closest("[data-memo-cancel]");
+
+      if (editBtn) {
+        state.editingMemo = editBtn.dataset.memoEditBtn;
+        renderMemos();
+      }
+      if (cancelBtn) {
+        state.editingMemo = null;
+        renderMemos();
+      }
+      if (delBtn) {
+        const memo = (state.data.memos || []).find((m) => m.id === delBtn.dataset.memoDelete);
+        if (!memo) return;
+        if (!confirm('"' + (memo.title || "이 메모") + '"를 지울까요?')) return;
+        try {
+          await store.deleteMemo(memo.id);
+          toast("메모를 지웠어요");
+        } catch (err) {
+          toast("지우지 못했어요: " + (err && err.message ? err.message : err));
+        }
+      }
+    });
+
+    memoGrid.addEventListener("submit", async (e) => {
+      const target = e.target.closest("[data-memo-edit]");
+      if (!target) return;
+      e.preventDefault();
+      const id = target.dataset.memoEdit;
+      const titleInput = target.querySelector("input[name=title]");
+      const bodyInput = target.querySelector("textarea[name=body]");
       state.editingMemo = null;
-      renderMemos();
-    }
-    if (delBtn) {
-      const memo = (state.data.memos || []).find((m) => m.id === delBtn.dataset.memoDelete);
-      if (!memo) return;
-      if (!confirm(`"${memo.title || "이 메모"}"를 지울까요?`)) return;
-      await store.deleteMemo(memo.id);
-      toast("메모를 지웠어요");
-    }
-  });
-
-  $("#memoGrid").addEventListener("submit", async (e) => {
-    const form = e.target.closest("[data-memo-edit]");
-    if (!form) return;
-    e.preventDefault();
-    const id = form.dataset.memoEdit;
-    state.editingMemo = null;
-    await store.updateMemo(id, {
-      title: form.querySelector("input[name=title]").value.trim(),
-      body: form.querySelector("textarea[name=body]").value.trim()
+      try {
+        await store.updateMemo(id, {
+          title: titleInput ? titleInput.value.trim() : "",
+          body: bodyInput ? bodyInput.value.trim() : ""
+        });
+        toast("메모를 고쳤어요");
+      } catch (err) {
+        toast("고치지 못했어요: " + (err && err.message ? err.message : err));
+      }
     });
-    toast("메모를 고쳤어요");
-  });
+  }
 
-  // 아침 브리핑
+  /* 아침 브리핑 */
   const briefingDates = $("#briefingDates");
   if (briefingDates) {
     briefingDates.addEventListener("click", (e) => {
       const chip = e.target.closest("[data-briefing-date]");
       if (!chip) return;
       state.briefingDate = chip.dataset.briefingDate;
-      history.replaceState(null, "", `#briefings/${state.briefingDate}`);
+      history.replaceState(null, "", "#briefings/" + state.briefingDate);
       renderBriefings();
     });
   }
 
   const copyBriefingBtn = $("#copyBriefing");
   if (copyBriefingBtn) {
-    copyBriefingBtn.addEventListener("click", async () => {
+    copyBriefingBtn.addEventListener("click", () => {
       const text = copyBriefingText();
       if (!text) {
         toast("복사할 브리핑이 없어요");
         return;
       }
-      try {
-        await navigator.clipboard.writeText(text);
-        toast("브리핑 전체를 복사했어요 ☀️");
-      } catch {
-        toast("복사하지 못했어요. 본문을 길게 눌러 선택해 주세요");
-      }
+      copyAndToast(text, "브리핑 전체를 복사했어요");
     });
   }
+
+  /* 복사 버튼 모음 */
+  document.addEventListener("click", (e) => {
+    const secBtn = e.target.closest("[data-sec-copy]");
+    if (secBtn) {
+      const index = Number(secBtn.dataset.secCopy);
+      const text = state.briefingSections[index];
+      if (!text) toast("복사할 내용이 없어요");
+      else copyAndToast(text, "이 섹션을 복사했어요");
+      return;
+    }
+
+    const msgBtn = e.target.closest("[data-copy-msg]");
+    if (msgBtn) {
+      const index = Number(msgBtn.dataset.copyMsg);
+      const msg = roomMessages[index];
+      if (!msg) return;
+      const text = msg.sender + " · " + fmtTime(msg.created_at) + "\n" + String(msg.body || "");
+      copyAndToast(text, "메시지를 복사했어요");
+      return;
+    }
+
+    const taskBtn = e.target.closest("[data-copy-task]");
+    if (taskBtn) {
+      const task = (state.data.tasks || []).find((t) => t.id === taskBtn.dataset.copyTask);
+      if (!task) return;
+      const text = [task.title, task.detail, task.result, "상태: " + (task.status || "대기 중") + " · 담당: " + (task.assignee || "-")]
+        .filter(Boolean)
+        .join("\n");
+      copyAndToast(text, "작업 카드를 복사했어요");
+      return;
+    }
+
+    const memoBtn = e.target.closest("[data-copy-memo]");
+    if (memoBtn) {
+      const memo = (state.data.memos || []).find((m) => m.id === memoBtn.dataset.copyMemo);
+      if (!memo) return;
+      const text = [memo.title, memo.body].filter(Boolean).join("\n\n");
+      copyAndToast(text, "메모를 복사했어요");
+    }
+  });
 
   window.addEventListener("hashchange", () => {
     readHash();
@@ -1069,35 +1419,27 @@ function wireEvents() {
     applyView();
   });
 
-  // 초대 주소
+  /* 초대 주소 */
   const copyBtn = $("#copyOfficeUrl");
   const urlCode = $("#officeUrl");
-  if (urlCode) urlCode.textContent = location.origin + location.pathname;
+  const officeUrl = location.origin + location.pathname;
+  if (urlCode) urlCode.textContent = officeUrl;
   if (copyBtn) {
-    copyBtn.addEventListener("click", async () => {
-      const url = location.origin + location.pathname;
-      try {
-        await navigator.clipboard.writeText(url);
-        toast("비서실 주소를 복사했어요 🎀");
-      } catch {
-        toast(url);
-      }
-    });
+    copyBtn.addEventListener("click", () => copyAndToast(officeUrl, "비서실 주소를 복사했어요"));
   }
 
-  // 시계
+  /* 시계 */
   const tick = () => {
+    const clock = $("#headerClock");
+    if (!clock) return;
     const now = new Date();
-    $("#headerClock").textContent = new Intl.DateTimeFormat("ko-KR", {
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false
-    }).format(now);
+    clock.textContent = new Intl.DateTimeFormat("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false }).format(now);
+    clock.setAttribute("datetime", now.toISOString());
   };
   tick();
   setInterval(tick, 15000);
 
-  // 1분마다 상태 표시 갱신
+  /* 1분마다 상태 표시 갱신 */
   setInterval(() => {
     if (document.hidden) return;
     renderMap();
@@ -1112,11 +1454,10 @@ async function boot() {
   wireEvents();
 
   store = await createStore(CONFIG, (source) => {
+    if (!store) return;
     state.data = store.snapshot();
     render();
-    if (source === "remote") {
-      renderRoom();
-    }
+    if (source === "remote" && state.view === "room") raf(scrollChatToEnd);
   });
 
   state.data = store.snapshot();
@@ -1125,34 +1466,34 @@ async function boot() {
     console.warn("[비서실] 실시간 DB 대신 로컬 모드:", store.fallbackReason);
   }
 
-  // 내 흔적 남기기
-  const me = (state.data.agents || []).find((a) => a.name === state.me) || (state.data.agents || []).find((a) => a.id === "hyeona");
+  /* 내 흔적 남기기 */
+  const me =
+    (state.data.agents || []).find((a) => a.name === state.me) ||
+    (state.data.agents || []).find((a) => a.id === "hyeona");
   if (me) {
     try {
       await store.touchAgent(me.id, { last_seen: new Date().toISOString() });
       state.data = store.snapshot();
-    } catch {
+    } catch (err) {
       /* ignore */
     }
   }
 
-  // 서명 표시
-  const names = (state.data.agents || []).map((a) => a.name).join(" · ");
-  if (names) $("#mapLegendNote").textContent = `오늘의 비서실 · ${names}`;
-
   render();
+  raf(scrollChatToEnd);
 
-  // 발신자 기본값
-  $("#senderSelect").value = state.me;
+  /* 발신자 기본값 */
+  const senderSelect = $("#senderSelect");
+  if (senderSelect) senderSelect.value = state.me;
 
-  // 주기적 heartbeat (2분)
+  /* 주기적 heartbeat (2분) */
   setInterval(async () => {
     if (document.hidden) return;
     const who = (state.data.agents || []).find((a) => a.name === state.me);
     if (!who) return;
     try {
       await store.touchAgent(who.id, { last_seen: new Date().toISOString() });
-    } catch {
+    } catch (err) {
       /* ignore */
     }
   }, 120000);
@@ -1161,6 +1502,10 @@ async function boot() {
 boot().catch((err) => {
   console.error(err);
   const badge = $("#connectionBadge");
-  badge.dataset.mode = "offline";
-  $(".badge-text", badge).textContent = "연결 실패";
+  if (badge) {
+    badge.dataset.mode = "offline";
+    const text = $(".conn-text", badge);
+    if (text) text.textContent = "연결 실패";
+  }
+  toast("비서실을 여는 중 문제가 생겼어요");
 });
