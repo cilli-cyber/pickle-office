@@ -1681,6 +1681,285 @@ select {
   margin-bottom: 4px;
 }
 
+/* ---------------- 10-B. 📖 소설 ---------------- */
+
+.novel-card {
+  padding: 0;
+  overflow: hidden;
+  margin-top: 14px;
+}
+
+.novel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 16px;
+  border-bottom: 1px solid var(--line);
+  background: linear-gradient(180deg, #fbfcff, #ffffff);
+}
+
+.novel-head-main {
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.novel-kicker {
+  display: inline-block;
+  margin-bottom: 2px;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: var(--violet-soft);
+  color: #5b41c9;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+}
+
+.novel-status .novel-kicker {
+  background: var(--primary-soft);
+  color: var(--primary-ink);
+}
+
+.novel-title {
+  margin: 4px 0 0;
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.novel-meta,
+.novel-stamp {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.novel-stamp:empty,
+.novel-meta:empty {
+  display: none;
+}
+
+.novel-body {
+  padding: 16px;
+  font-size: 16px;
+}
+
+.novel-body.is-empty {
+  padding: 18px 16px;
+}
+
+.novel-placeholder {
+  margin: 0;
+  color: var(--text-3);
+  font-size: 14px;
+  line-height: 1.75;
+}
+
+.novel-placeholder code,
+.novel-empty-hint code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.92em;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: var(--surface-3);
+  overflow-wrap: anywhere;
+}
+
+#copyNovelPrompt {
+  flex: 0 0 auto;
+}
+
+#copyNovelPrompt.is-copied,
+.novel-past-actions .is-copied {
+  background: var(--ok-soft);
+  border-color: var(--ok-line);
+  color: var(--ok);
+}
+
+.novel-past {
+  margin-top: 18px;
+}
+
+.novel-past-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 4px 8px;
+}
+
+.novel-section-title {
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.novel-past-count {
+  font-size: 12px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.novel-past-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.novel-past-item {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-1);
+  overflow: hidden;
+}
+
+.novel-past-sum {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 10px 14px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.novel-past-sum::-webkit-details-marker {
+  display: none;
+}
+
+.novel-past-sum:hover {
+  background: var(--surface-2);
+}
+
+.novel-past-date {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  padding: 3px 9px;
+  border-radius: 99px;
+  background: var(--violet-soft);
+  color: #5b41c9;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.novel-past-date em {
+  font-style: normal;
+  font-size: 11px;
+  opacity: 0.8;
+}
+
+.novel-past-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.5;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.novel-past-sum .chev {
+  flex: 0 0 auto;
+  color: var(--text-3);
+  font-size: 12px;
+  transition: transform 0.18s ease;
+}
+
+.novel-past-item[open] .novel-past-sum {
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--line);
+}
+
+.novel-past-item[open] .novel-past-sum .chev {
+  transform: rotate(180deg);
+}
+
+.novel-past-body .novel-body {
+  padding: 14px 16px 4px;
+  font-size: 15.5px;
+}
+
+.novel-past-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 16px 14px;
+  flex-wrap: wrap;
+}
+
+.novel-past-meta {
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+
+.novel-empty-hint {
+  max-width: 460px;
+  font-size: 12.5px;
+  line-height: 1.75;
+  color: var(--text-3);
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
+.novel-empty-hint code {
+  word-break: break-all;
+}
+
+/* 소설 상태·지시문 안의 표 (회차 목록 등) */
+.md-table {
+  margin: 0 0 16px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.briefing-body table,
+.novel-body table {
+  width: 100%;
+  margin: 0 0 16px;
+  border-collapse: collapse;
+  font-size: 14.5px;
+  line-height: 1.6;
+}
+
+.md-table table {
+  margin-bottom: 0;
+}
+
+.briefing-body th,
+.briefing-body td,
+.novel-body th,
+.novel-body td {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.briefing-body th,
+.novel-body th {
+  background: var(--surface-2);
+  font-weight: 800;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.briefing-body tbody tr:nth-child(even) td,
+.novel-body tbody tr:nth-child(even) td {
+  background: #fbfcff;
+}
+
 /* ---------------- 11. 비서현황 ---------------- */
 
 .agent-grid {
@@ -2091,6 +2370,28 @@ select {
   }
 }
 
+/* 7개 탭이 된 뒤: 태블릿 폭(720~899px)에서는 긴 이름 대신 짧은 이름을 써 한 줄에 담는다 */
+@media (min-width: 720px) and (max-width: 899px) {
+  .tabs {
+    gap: 3px;
+  }
+
+  .tab-btn {
+    gap: 6px;
+    padding: 0 4px;
+    font-size: 13px;
+  }
+
+  .tab-label {
+    display: none;
+  }
+
+  .tab-label-short {
+    display: inline;
+    white-space: nowrap;
+  }
+}
+
 /* ---------------- 15. 모바일 ---------------- */
 
 @media (max-width: 719px) {
@@ -2300,6 +2601,45 @@ select {
 
   .briefing-head {
     padding: 14px;
+  }
+
+  .novel-head {
+    padding: 14px;
+    gap: 8px;
+  }
+
+  .novel-head-main {
+    flex: 1 1 100%;
+  }
+
+  #copyNovelPrompt {
+    width: 100%;
+  }
+
+  .novel-body {
+    padding: 14px;
+    font-size: 16px;
+  }
+
+  .novel-past-sum {
+    padding: 10px 12px;
+  }
+
+  .novel-past-body .novel-body {
+    padding: 12px 12px 2px;
+  }
+
+  .novel-past-actions {
+    padding: 4px 12px 12px;
+  }
+
+  /* 좁은 화면에서 표가 답답하지 않게 셀 여백·글자를 줄인다 */
+  .briefing-body th,
+  .briefing-body td,
+  .novel-body th,
+  .novel-body td {
+    padding: 7px 8px;
+    font-size: 13.5px;
   }
 
   .briefing-head-actions {

@@ -11,6 +11,15 @@ const CONFIG = window.PICKLE_OFFICE || {};
 const USAGE_TITLE = "__usage__";
 const USAGE_RESET_HOUR = 4; // 매일 04:00 (KST) 리셋 기준
 
+/* 소설 탭이 읽는 예약 메모 제목 — 메모 탭에는 보이지 않는다
+   __novel__status             : 진행상황 (현재 단계·완료 회차·다음 할 일)
+   __novel__prompt_latest      : 최근 지시문
+   __novel__prompt_YYYY-MM-DD  : 날짜별 지난 지시문 */
+const NOVEL_PREFIX = "__novel__";
+const NOVEL_STATUS_TITLE = "__novel__status";
+const NOVEL_LATEST_TITLE = "__novel__prompt_latest";
+const NOVEL_PROMPT_PREFIX = "__novel__prompt_";
+
 /* ---------------- 상태 ---------------- */
 
 const state = {
@@ -27,6 +36,7 @@ const state = {
 
 let store = null;
 let roomMessages = [];
+let novelPromptCopyText = ""; // 최근 지시문 카드의 복사 대상 (렌더 시 채움)
 
 /* ---------------- 유틸 ---------------- */
 
@@ -163,8 +173,10 @@ async function copyAndToast(value, okMessage) {
   try {
     await copyText(value);
     toast(okMessage || "복사했어요");
+    return true;
   } catch (err) {
     toast("복사하지 못했어요. 내용을 길게 눌러 선택해 주세요");
+    return false;
   }
 }
 
@@ -321,6 +333,7 @@ function goto(target) {
     raf(scrollChatToEnd);
   }
   if (view === "briefings") renderBriefings();
+  if (view === "novel") renderNovel();
 }
 
 function applyView() {
@@ -351,7 +364,7 @@ function readHash() {
     state.view = "briefings";
     const day = raw.split("/")[1];
     if (day && /^\d{4}-\d{2}-\d{2}$/.test(day)) state.briefingDate = day;
-  } else if (["map", "tasks", "agents", "memos"].indexOf(raw) !== -1) {
+  } else if (["map", "tasks", "agents", "memos", "novel"].indexOf(raw) !== -1) {
     state.view = raw;
   }
 }
@@ -365,6 +378,7 @@ function render() {
   renderRoom();
   renderTasks();
   renderBriefings();
+  renderNovel();
   renderAgents();
   renderMemos();
   applyView();
@@ -669,7 +683,7 @@ function renderAgents() {
 /* ---------------- 메모 ---------------- */
 
 function realMemos() {
-  return (state.data.memos || []).filter((m) => !isReservedMemoTitle(m.title));
+  return (state.data.memos || []).filter((m) => !isReservedMemoTitle(m.title) && !isNovelMemoTitle(m.title));
 }
 
 function renderMemos() {
@@ -721,7 +735,43 @@ function mdInline(text) {
   return s;
 }
 
-/* 브리핑 본문(Markdown-lite)을 문단·목록·인용·제목으로 나눠 그린다 */
+/* 표 구분줄: | --- | :---: | 등 */
+const MD_TABLE_SEP = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/;
+
+function mdTableCells(line) {
+  let s = String(line || "").trim();
+  if (s.startsWith("|")) s = s.slice(1);
+  if (s.endsWith("|")) s = s.slice(0, -1);
+  return s.split("|").map((c) => c.trim());
+}
+
+function isMdTableRow(line) {
+  const s = String(line || "").trim();
+  return s.indexOf("|") !== -1 && !/^```/.test(s);
+}
+
+function mdTableAlign(cell) {
+  const c = String(cell || "").trim();
+  const left = c.startsWith(":");
+  const right = c.endsWith(":");
+  if (left && right) return ' style="text-align:center"';
+  if (right) return ' style="text-align:right"';
+  return "";
+}
+
+function mdTableHtml(header, aligns, rows) {
+  const th = header.map((c, i) => "<th" + (aligns[i] || "") + ">" + mdInline(c) + "</th>").join("");
+  const tb = rows.length
+    ? "<tbody>" +
+      rows
+        .map((r) => "<tr>" + header.map((_, i) => "<td" + (aligns[i] || "") + ">" + mdInline(r[i] == null ? "" : r[i]) + "</td>").join("") + "</tr>")
+        .join("") +
+      "</tbody>"
+    : "";
+  return '<div class="md-table"><table><thead><tr>' + th + "</tr></thead>" + tb + "</table></div>";
+}
+
+/* 브리핑 본문(Markdown-lite)을 문단·목록·인용·제목·표로 나눠 그린다 */
 function renderBriefingMd(text) {
   const lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
   const html = [];
@@ -765,42 +815,58 @@ function renderBriefingMd(text) {
     flushQuote();
   };
 
-  lines.forEach((raw) => {
+  for (let li = 0; li < lines.length; li += 1) {
+    const raw = lines[li];
     const line = raw.replace(/\s+$/, "");
     if (pre) {
       if (/^```/.test(line)) {
         html.push("<pre>" + esc(pre.join("\n")) + "</pre>");
         pre = null;
       } else pre.push(raw);
-      return;
+      continue;
     }
     if (/^```/.test(line)) {
       flushAll();
       pre = [];
-      return;
+      continue;
     }
     if (!line.trim()) {
       flushAll();
-      return;
+      continue;
+    }
+    /* 표: 머리줄 다음이 구분줄일 때만 표로 본다 */
+    if (isMdTableRow(line) && li + 1 < lines.length && MD_TABLE_SEP.test(lines[li + 1])) {
+      flushAll();
+      const header = mdTableCells(line);
+      const aligns = mdTableCells(lines[li + 1]).map(mdTableAlign);
+      const rows = [];
+      let j = li + 2;
+      while (j < lines.length && isMdTableRow(lines[j]) && !MD_TABLE_SEP.test(lines[j])) {
+        rows.push(mdTableCells(lines[j]));
+        j += 1;
+      }
+      html.push(mdTableHtml(header, aligns, rows));
+      li = j - 1;
+      continue;
     }
     const h = line.match(/^(#{1,4})\s+(.*)$/);
     if (h) {
       flushAll();
       const lv = Math.min(6, h[1].length + 1);
       html.push("<h" + lv + ">" + mdInline(h[2]) + "</h" + lv + ">");
-      return;
+      continue;
     }
     if (/^([-*_])\1{2,}$/.test(line.trim())) {
       flushAll();
       html.push("<hr>");
-      return;
+      continue;
     }
     const q = line.match(/^>\s?(.*)$/);
     if (q) {
       flushPara();
       flushList();
       quote.push(q[1]);
-      return;
+      continue;
     }
     const ol = line.match(/^(\s*)(\d+)[.)]\s+(.*)$/);
     if (ol) {
@@ -811,16 +877,16 @@ function renderBriefingMd(text) {
       if (list && indent >= 2) {
         list.child = list.child || { items: [] };
         list.child.items.push(mdInline(ol[3]));
-        return;
+        continue;
       }
       if (list && list.tag === "ol") {
         flushChild();
         list.items.push({ html: mdInline(ol[3]), sub: "" });
-        return;
+        continue;
       }
       flushList();
       list = { tag: "ol", start: Number.isFinite(num) ? num : 1, items: [{ html: mdInline(ol[3]), sub: "" }], child: null };
-      return;
+      continue;
     }
     const ul = line.match(/^(\s*)[-•]\s+(.*)$/);
     if (ul) {
@@ -830,21 +896,21 @@ function renderBriefingMd(text) {
       if (list && indent >= 2) {
         list.child = list.child || { items: [] };
         list.child.items.push(mdInline(ul[2]));
-        return;
+        continue;
       }
       if (list && list.tag === "ul") {
         flushChild();
         list.items.push({ html: mdInline(ul[2]), sub: "" });
-        return;
+        continue;
       }
       flushList();
       list = { tag: "ul", start: 1, items: [{ html: mdInline(ul[2]), sub: "" }], child: null };
-      return;
+      continue;
     }
     flushList();
     flushQuote();
     para.push(line);
-  });
+  }
 
   flushPara();
   flushList();
@@ -1020,6 +1086,191 @@ function copyBriefingText() {
   const rendered = briefingPlainText();
   const source = rendered || String(b.body || "").trim();
   return "☀️ " + briefingLabel(b.date).full + " 아침 브리핑\n\n" + source;
+}
+
+/* ---------------- 📖 소설 ---------------- */
+
+function isNovelMemoTitle(title) {
+  return String(title || "").trim().startsWith(NOVEL_PREFIX);
+}
+
+function novelRows() {
+  return (state.data.memos || []).filter((m) => isNovelMemoTitle(m.title));
+}
+
+function novelRow(title) {
+  const key = String(title || "").trim();
+  return novelRows().find((m) => String(m.title || "").trim() === key) || null;
+}
+
+function parseNovelPromptDate(title) {
+  const raw = String(title || "").trim();
+  if (!raw.startsWith(NOVEL_PROMPT_PREFIX)) return null;
+  const date = raw.slice(NOVEL_PROMPT_PREFIX.length);
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null;
+}
+
+/* 날짜별 지난 지시문 — 최신순 */
+function novelPromptList() {
+  return novelRows()
+    .map((m) => ({ ...m, date: parseNovelPromptDate(m.title) }))
+    .filter((m) => m.date && String(m.body || "").trim())
+    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+}
+
+/* 지시문 본문 첫머리에서 제목감 한 줄을 뽑는다 (# 제목 / 제목: … / **제목**) */
+function promptTitleFromBody(body) {
+  const lines = String(body || "").replace(/\r\n?/g, "\n").split("\n");
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) continue;
+    const h = line.match(/^#{1,6}\s+(.+)$/);
+    if (h) return h[1].replace(/\*\*/g, "").trim();
+    const m = line.match(/^제목\s*[:：]\s*(.+)$/);
+    if (m) return m[1].replace(/\*\*/g, "").trim();
+    const b = line.match(/^\*\*(.+?)\*\*$/);
+    if (b) return b[1].trim();
+    return "";
+  }
+  return "";
+}
+
+function novelStamp(value) {
+  const d = new Date(value);
+  if (isNaN(d.getTime())) return "";
+  return fmtDate(d) + " · " + fmtTime(d);
+}
+
+/* 첫머리 제목 줄은 카드/아코디언 제목으로 쓰고 본문에서는 빼서 중복을 없앤다 */
+function promptBodyWithoutHeading(body) {
+  const source = String(body || "");
+  const lines = source.replace(/\r\n?/g, "\n").split("\n");
+  const idx = lines.findIndex((l) => l.trim());
+  if (idx === -1) return "";
+  if (!/^#{1,6}\s+/.test(lines[idx].trim())) return source.trim();
+  const rest = lines.slice(idx + 1).join("\n").trim();
+  return rest || source.trim();
+}
+
+/* 복사 직후 버튼 글자를 잠깐 바꿔 완료를 알린다 */
+function flashButtonLabel(btn, label) {
+  if (!btn) return;
+  if (!btn.dataset.plainLabel) btn.dataset.plainLabel = btn.textContent;
+  btn.textContent = label;
+  btn.classList.add("is-copied");
+  clearTimeout(btn._flash);
+  btn._flash = setTimeout(() => {
+    btn.textContent = btn.dataset.plainLabel || btn.textContent;
+    btn.classList.remove("is-copied");
+  }, 1800);
+}
+
+function renderNovel() {
+  const statusCard = $("#novelStatusCard");
+  const promptCard = $("#novelPromptCard");
+  if (!statusCard || !promptCard) return;
+
+  const status = novelRow(NOVEL_STATUS_TITLE);
+  const statusBody = String((status && status.body) || "").trim();
+
+  const prompts = novelPromptList();
+  const latest = novelRow(NOVEL_LATEST_TITLE);
+  const latestBody = String((latest && latest.body) || "").trim();
+  /* prompt_latest 가 없으면 가장 최근 날짜 지시문을 대신 보여 준다 */
+  const fallback = !latestBody && prompts.length ? prompts[0] : null;
+  const prompt = latestBody ? latest : fallback;
+  const promptText = prompt ? String(prompt.body || "").trim() : "";
+  novelPromptCopyText = promptText;
+
+  const past = prompts.filter((p) => !prompt || p.id !== prompt.id);
+  const hasAny = !!(statusBody || prompt || past.length);
+
+  const emptyBox = $("#novelEmpty");
+  if (emptyBox) emptyBox.hidden = hasAny;
+  statusCard.hidden = !hasAny;
+  promptCard.hidden = !hasAny;
+
+  /* 진행상황 카드 */
+  const statusBodyEl = $("#novelStatusBody");
+  const statusStamp = $("#novelStatusStamp");
+  if (statusBodyEl) {
+    if (statusBody) {
+      statusBodyEl.classList.remove("is-empty");
+      statusBodyEl.innerHTML = renderBriefingMd(statusBody);
+    } else {
+      statusBodyEl.classList.add("is-empty");
+      statusBodyEl.innerHTML =
+        '<p class="novel-placeholder">아직 진행상황이 올라오지 않았어요. 비서가 <code>__novel__status</code> 메모를 남기면 지금 단계 · 완료 회차 · 다음 할 일이 이 카드에 보여요.</p>';
+    }
+  }
+  if (statusStamp) statusStamp.textContent = statusBody ? "업데이트 " + fmtRelative(status.updated_at || status.created_at) : "";
+
+  /* 최근 지시문 카드 */
+  const promptTitleEl = $("#novelPromptTitle");
+  const promptMetaEl = $("#novelPromptMeta");
+  const promptBodyEl = $("#novelPromptBody");
+  const copyBtn = $("#copyNovelPrompt");
+
+  if (prompt) {
+    const heading = promptTitleFromBody(prompt.body);
+    if (promptTitleEl) promptTitleEl.textContent = heading || "최근 지시문";
+    const stampText = novelStamp(prompt.updated_at || prompt.created_at);
+    const rel = fmtRelative(prompt.updated_at || prompt.created_at);
+    const bits = [];
+    if (stampText) bits.push(stampText);
+    if (rel && rel !== "–") bits.push(rel);
+    if (fallback) bits.push("최신 날짜 지시문에서 가져옴");
+    if (promptMetaEl) promptMetaEl.textContent = bits.join(" · ");
+    if (promptBodyEl) promptBodyEl.innerHTML = renderBriefingMd(promptBodyWithoutHeading(promptText));
+    if (copyBtn) copyBtn.disabled = false;
+  } else {
+    if (promptTitleEl) promptTitleEl.textContent = "최근 지시문";
+    if (promptMetaEl) promptMetaEl.textContent = "";
+    if (promptBodyEl)
+      promptBodyEl.innerHTML =
+        '<p class="novel-placeholder">아직 최근 지시문이 없어요. <code>__novel__prompt_latest</code> 메모가 올라오면 여기서 바로 복사할 수 있어요.</p>';
+    if (copyBtn) copyBtn.disabled = true;
+  }
+
+  /* 지난 지시문 — 아코디언 */
+  const pastBox = $("#novelPast");
+  if (pastBox) {
+    pastBox.hidden = past.length === 0;
+    const count = $("#novelPastCount");
+    if (count) count.textContent = past.length ? past.length + "건 · 최신순" : "";
+    const list = $("#novelPastList");
+    if (list) {
+      /* 실시간 갱신으로 다시 그려도 펼쳐 둔 항목은 그대로 펼쳐 둔다 */
+      const openIds = new Set(
+        Array.prototype.slice.call(list.querySelectorAll(".novel-past-item[open]")).map((el) => el.dataset.novelId)
+      );
+      list.innerHTML = past
+        .map((p) => {
+          const label = briefingLabel(p.date);
+          const name = promptTitleFromBody(p.body) || "지시문";
+          return (
+            '<details class="novel-past-item" data-novel-id="' + esc(p.id) + '">' +
+            '<summary class="novel-past-sum">' +
+            '<span class="novel-past-date">' + esc(label.short) + " <em>" + esc(label.weekday) + "</em></span>" +
+            '<span class="novel-past-name">' + esc(name) + "</span>" +
+            '<span class="chev" aria-hidden="true">▾</span>' +
+            "</summary>" +
+            '<div class="novel-past-body">' +
+            '<div class="briefing-body novel-body">' + renderBriefingMd(promptBodyWithoutHeading(p.body)) + "</div>" +
+            '<div class="novel-past-actions">' +
+            '<button class="btn btn-ghost" type="button" data-copy-novel-prompt="' + esc(p.id) + '">📋 복사</button>' +
+            '<span class="novel-past-meta">' + esc(novelStamp(p.updated_at || p.created_at)) + "</span>" +
+            "</div></div></details>"
+          );
+        })
+        .join("");
+      if (openIds.size) {
+        Array.prototype.slice.call(list.querySelectorAll(".novel-past-item")).forEach((el) => {
+          if (openIds.has(el.dataset.novelId)) el.open = true;
+        });
+      }
+    }
+  }
 }
 
 /* ---------------- 이벤트 ---------------- */
@@ -1372,6 +1623,20 @@ function wireEvents() {
     });
   }
 
+  /* 📖 소설: 최근 지시문 원클릭 복사 */
+  const copyNovelBtn = $("#copyNovelPrompt");
+  if (copyNovelBtn) {
+    copyNovelBtn.addEventListener("click", () => {
+      if (!novelPromptCopyText) {
+        toast("복사할 지시문이 없어요");
+        return;
+      }
+      copyAndToast(novelPromptCopyText, "지시문을 복사했어요").then((ok) => {
+        if (ok) flashButtonLabel(copyNovelBtn, "✅ 복사했어요");
+      });
+    });
+  }
+
   /* 복사 버튼 모음 */
   document.addEventListener("click", (e) => {
     const secBtn = e.target.closest("[data-sec-copy]");
@@ -1410,12 +1675,28 @@ function wireEvents() {
       if (!memo) return;
       const text = [memo.title, memo.body].filter(Boolean).join("\n\n");
       copyAndToast(text, "메모를 복사했어요");
+      return;
+    }
+
+    const novelBtn = e.target.closest("[data-copy-novel-prompt]");
+    if (novelBtn) {
+      const memo = (state.data.memos || []).find((m) => m.id === novelBtn.dataset.copyNovelPrompt);
+      const text = String((memo && memo.body) || "").trim();
+      if (!text) {
+        toast("복사할 지시문이 없어요");
+        return;
+      }
+      copyAndToast(text, "지난 지시문을 복사했어요").then((ok) => {
+        if (ok) flashButtonLabel(novelBtn, "✅ 복사했어요");
+      });
+      return;
     }
   });
 
   window.addEventListener("hashchange", () => {
     readHash();
     renderBriefings();
+    renderNovel();
     applyView();
   });
 

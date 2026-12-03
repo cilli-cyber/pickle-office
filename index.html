@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="color-scheme" content="light" />
 <title>👑 현아님 비서실</title>
-<meta name="description" content="현아님과 오이, 재현 비서가 함께 쓰는 합동 비서실 — 오피스 맵, 회의실, 작업실, 아침 브리핑, 비서현황, 메모" />
+<meta name="description" content="현아님과 오이, 재현 비서가 함께 쓰는 합동 비서실 — 오피스 맵, 회의실, 작업실, 아침 브리핑, 소설, 비서현황, 메모" />
 <meta name="theme-color" content="#f4f6fa" />
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>👑</text></svg>" />
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
-<link rel="stylesheet" href="styles.css?v=20261203-3" />
+<link rel="stylesheet" href="styles.css?v=20261204-1" />
 </head>
 <body>
 
@@ -74,6 +74,11 @@
         <svg class="tab-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M19.1 4.9l-1.6 1.6M6.5 17.5l-1.6 1.6"/></svg>
         <span class="tab-label">아침 브리핑</span>
         <span class="tab-label-short">브리핑</span>
+      </button>
+      <button class="tab-btn" data-view="novel" type="button" aria-controls="view-novel">
+        <svg class="tab-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 7.2C9.9 5.6 7.3 5 4.4 5.2v12.6c2.9-.2 5.5.4 7.6 2 2.1-1.6 4.7-2.2 7.6-2V5.2C16.7 5 14.1 5.6 12 7.2Z"/><path d="M12 7.2v12.6"/></svg>
+        <span class="tab-label">소설</span>
+        <span class="tab-label-short">소설</span>
       </button>
       <button class="tab-btn" data-view="agents" type="button" aria-controls="view-agents">
         <svg class="tab-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="9" cy="8" r="3.4"/><path d="M2.8 19.6c0-3.2 2.8-5.4 6.2-5.4s6.2 2.2 6.2 5.4"/><path d="M16.4 4.8a3.4 3.4 0 0 1 0 6.4"/><path d="M18 14.6c2 .6 3.4 2.3 3.4 4.3"/></svg>
@@ -266,6 +271,51 @@
         </div>
       </section>
 
+      <!-- ================= 📖 소설 ================= -->
+      <section class="view" id="view-novel" data-view="novel" aria-labelledby="novelTitle" hidden>
+        <div class="view-head">
+          <h2 class="view-title" id="novelTitle">📖 소설</h2>
+          <p class="view-sub">집필 진행상황과 오이에게 주는 지시문을 한곳에서</p>
+        </div>
+
+        <article class="card novel-card novel-status" id="novelStatusCard">
+          <header class="novel-head">
+            <div class="novel-head-main">
+              <span class="novel-kicker">진행상황</span>
+              <h3 class="novel-title" id="novelStatusTitle">지금 어디까지 썼나</h3>
+            </div>
+            <span class="novel-stamp" id="novelStatusStamp"></span>
+          </header>
+          <div class="briefing-body novel-body" id="novelStatusBody"></div>
+        </article>
+
+        <article class="card novel-card" id="novelPromptCard">
+          <header class="novel-head">
+            <div class="novel-head-main">
+              <span class="novel-kicker">최근 지시문</span>
+              <h3 class="novel-title" id="novelPromptTitle">최근 지시문</h3>
+              <p class="novel-meta" id="novelPromptMeta"></p>
+            </div>
+            <button class="btn btn-primary btn-copy" id="copyNovelPrompt" type="button">📋 지시문 복사</button>
+          </header>
+          <div class="briefing-body novel-body" id="novelPromptBody"></div>
+        </article>
+
+        <section class="novel-past" id="novelPast" hidden>
+          <div class="novel-past-head">
+            <h3 class="novel-section-title">지난 지시문</h3>
+            <span class="novel-past-count" id="novelPastCount"></span>
+          </div>
+          <div class="novel-past-list" id="novelPastList"></div>
+        </section>
+
+        <div class="empty-state" id="novelEmpty" hidden>
+          <span class="empty-ico" aria-hidden="true">📖</span>
+          <span>아직 소설 탭에 올라온 기록이 없어요.</span>
+          <span class="novel-empty-hint">비서가 <code>__novel__status</code> · <code>__novel__prompt_latest</code> 메모를 올리면 진행상황과 지시문이 여기에 쌓입니다.</span>
+        </div>
+      </section>
+
       <!-- ================= 비서현황 ================= -->
       <section class="view" id="view-agents" data-view="agents" aria-labelledby="agentsTitle" hidden>
         <div class="view-head">
@@ -328,6 +378,6 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="config.js"></script>
-<script type="module" src="app.js?v=20261203-3"></script>
+<script type="module" src="app.js?v=20261204-1"></script>
 </body>
 </html>
