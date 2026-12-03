@@ -2,7 +2,7 @@
    현아님 비서실 — 화면 로직
    ============================================================ */
 
-import { createStore, PEOPLE, ROOMS, getMe, setMe } from "./store.js?v=20261201-2";
+import { createStore, PEOPLE, ROOMS, getMe, setMe, isReservedMemoTitle, parseBriefingDate } from "./store.js?v=20261203-1";
 
 const CONFIG = window.PICKLE_OFFICE || {};
 
@@ -19,7 +19,8 @@ const state = {
   data: { agents: [], messages: [], tasks: [], memos: [] },
   me: getMe(),
   editingTask: null,
-  editingMemo: null
+  editingMemo: null,
+  briefingDate: null
 };
 
 let store = null;
@@ -212,9 +213,19 @@ function goto(target) {
       room = params.get("room");
     }
   }
+  if (target.startsWith("briefings")) {
+    view = "briefings";
+    const day = target.split("/")[1];
+    if (day && /^\d{4}-\d{2}-\d{2}$/.test(day)) state.briefingDate = day;
+  }
   if (room && ROOMS.includes(room)) state.room = room;
   state.view = view;
-  const hash = view === "room" ? `#room/${encodeURIComponent(state.room)}` : `#${view}`;
+  const hash =
+    view === "room"
+      ? `#room/${encodeURIComponent(state.room)}`
+      : view === "briefings" && state.briefingDate
+        ? `#briefings/${state.briefingDate}`
+        : `#${view}`;
   if (location.hash !== hash) history.replaceState(null, "", hash);
   applyView();
 }
@@ -245,6 +256,10 @@ function readHash() {
     const room = raw.split("/")[1];
     if (room && ROOMS.includes(room)) state.room = room;
     state.view = "room";
+  } else if (raw.startsWith("briefings")) {
+    state.view = "briefings";
+    const day = raw.split("/")[1];
+    if (day && /^\d{4}-\d{2}-\d{2}$/.test(day)) state.briefingDate = day;
   } else if (["map", "tasks", "agents", "memos"].includes(raw)) {
     state.view = raw;
   }
@@ -258,6 +273,7 @@ function render() {
   renderMap();
   renderRoom();
   renderTasks();
+  renderBriefings();
   renderAgents();
   renderMemos();
   applyView();
@@ -517,7 +533,7 @@ function renderAgents() {
 }
 
 function realMemos() {
-  return (state.data.memos || []).filter((m) => String(m.title || "").trim() !== USAGE_TITLE);
+  return (state.data.memos || []).filter((m) => !isReservedMemoTitle(m.title));
 }
 
 function renderMemos() {
@@ -552,6 +568,207 @@ function renderMemos() {
       </article>`;
     })
     .join("");
+}
+
+/* ---------------- 아침 브리핑 ---------------- */
+
+/* Markdown-lite 한 줄 → 인라인 HTML (먼저 전부 이스케이프한 뒤 서식만 입힌다) */
+function mdInline(text) {
+  let s = esc(text);
+  s = s.replace(/`([^`]+)`/g, "<code>$1</code>");
+  s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+  s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  s = s.replace(/(^|[\s(\u00b7])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer">$2</a>');
+  return s;
+}
+
+/* 브리핑 본문(Markdown-lite)을 문단·목록·인용·제목으로 나눠 그린다 */
+function renderBriefingMd(text) {
+  const lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
+  const html = [];
+  let para = [];
+  let list = null; // { tag: "ul" | "ol", items: [] }
+  let quote = [];
+  let pre = null; // 펜스 블록 줄 모음
+
+  const flushPara = () => {
+    if (para.length) {
+      html.push(`<p>${para.map(mdInline).join("<br>")}</p>`);
+      para = [];
+    }
+  };
+  const flushList = () => {
+    if (list) {
+      html.push(`<${list.tag}>${list.items.map((i) => `<li>${i}</li>`).join("")}</${list.tag}>`);
+      list = null;
+    }
+  };
+  const flushQuote = () => {
+    if (quote.length) {
+      html.push(`<blockquote>${quote.map(mdInline).join("<br>")}</blockquote>`);
+      quote = [];
+    }
+  };
+  const flushAll = () => {
+    flushPara();
+    flushList();
+    flushQuote();
+  };
+
+  lines.forEach((raw) => {
+    const line = raw.replace(/\s+$/, "");
+    if (pre) {
+      if (/^```/.test(line)) {
+        html.push(`<pre>${esc(pre.join("\n"))}</pre>`);
+        pre = null;
+      } else pre.push(raw);
+      return;
+    }
+    if (/^```/.test(line)) {
+      flushAll();
+      pre = [];
+      return;
+    }
+    if (!line.trim()) {
+      flushAll();
+      return;
+    }
+    const h = line.match(/^(#{1,4})\s+(.*)$/);
+    if (h) {
+      flushAll();
+      const lv = Math.min(6, h[1].length + 1);
+      html.push(`<h${lv}>${mdInline(h[2])}</h${lv}>`);
+      return;
+    }
+    if (/^([-*_])\1{2,}$/.test(line.trim())) {
+      flushAll();
+      html.push("<hr>");
+      return;
+    }
+    const q = line.match(/^>\s?(.*)$/);
+    if (q) {
+      flushPara();
+      flushList();
+      quote.push(q[1]);
+      return;
+    }
+    const ol = line.match(/^\s*\d+[.)]\s+(.*)$/);
+    if (ol) {
+      flushPara();
+      flushQuote();
+      if (!list || list.tag !== "ol") {
+        flushList();
+        list = { tag: "ol", items: [] };
+      }
+      list.items.push(mdInline(ol[1]));
+      return;
+    }
+    const ul = line.match(/^\s*[-•]\s+(.*)$/);
+    if (ul) {
+      flushPara();
+      flushQuote();
+      if (!list || list.tag !== "ul") {
+        flushList();
+        list = { tag: "ul", items: [] };
+      }
+      list.items.push(mdInline(ul[1]));
+      return;
+    }
+    flushList();
+    flushQuote();
+    para.push(line);
+  });
+
+  flushPara();
+  flushList();
+  flushQuote();
+  if (pre) html.push(`<pre>${esc(pre.join("\n"))}</pre>`);
+  return html.join("\n");
+}
+
+const WEEKDAY_KR = ["일", "월", "화", "수", "목", "금", "토"];
+
+function todayKst(date = new Date()) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+}
+
+function briefingLabel(dateStr) {
+  const [y, m, d] = String(dateStr).split("-").map(Number);
+  const dt = new Date(Date.UTC(y, (m || 1) - 1, d || 1));
+  const weekday = WEEKDAY_KR[dt.getUTCDay()] || "";
+  return {
+    short: `${m}/${d}`,
+    weekday,
+    full: `${dateStr} (${weekday})`
+  };
+}
+
+/* 날짜별 브리핑 행 — 최신 날짜가 앞 */
+function briefingsList() {
+  return (state.data.memos || [])
+    .map((m) => ({ ...m, date: parseBriefingDate(m.title) }))
+    .filter((m) => m.date && String(m.body || "").trim())
+    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+}
+
+function currentBriefing() {
+  const list = briefingsList();
+  if (!list.length) return null;
+  return list.find((b) => b.date === state.briefingDate) || list[0];
+}
+
+function renderBriefings() {
+  const dates = $("#briefingDates");
+  if (!dates) return;
+  const sheet = $("#briefingSheet");
+  const empty = $("#briefingEmpty");
+  const copyBtn = $("#copyBriefing");
+  const count = $("#briefingCount");
+  const list = briefingsList();
+
+  if (!list.length) {
+    dates.innerHTML = "";
+    sheet.hidden = true;
+    empty.hidden = false;
+    count.textContent = "";
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+
+  if (!state.briefingDate || !list.some((b) => b.date === state.briefingDate)) {
+    state.briefingDate = list[0].date;
+  }
+  const current = currentBriefing();
+  sheet.hidden = false;
+  empty.hidden = true;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const today = todayKst();
+  const yesterday = todayKst(new Date(Date.now() - 86400000));
+  const total = list.length;
+  count.textContent = `등록 ${total}일 · 최신 ${briefingLabel(list[0].date).short}`;
+
+  dates.innerHTML = list
+    .map((b) => {
+      const lb = briefingLabel(b.date);
+      const tag = b.date === today ? "<em>오늘</em>" : b.date === yesterday ? "<em>어제</em>" : "";
+      const active = b.date === current.date;
+      return (
+        `<button class="date-chip${active ? " is-active" : ""}" data-briefing-date="${esc(b.date)}" role="tab" ` +
+        `type="button" aria-selected="${active ? "true" : "false"}" title="${esc(lb.full)}">` +
+        `<b>${esc(lb.short)}</b><span>${esc(lb.weekday)}</span>${tag}</button>`
+      );
+    })
+    .join("");
+
+  $("#briefingDateLabel").textContent = briefingLabel(current.date).full;
+  $("#briefingBody").innerHTML = renderBriefingMd(current.body);
+}
+
+function copyBriefingText() {
+  const b = currentBriefing();
+  if (!b) return;
+  return `☀️ ${briefingLabel(b.date).full} 아침 브리핑\n\n${String(b.body || "").trim()}`;
 }
 
 /* ---------------- 이벤트 ---------------- */
@@ -789,8 +1006,38 @@ function wireEvents() {
     toast("메모를 고쳤어요");
   });
 
+  // 아침 브리핑
+  const briefingDates = $("#briefingDates");
+  if (briefingDates) {
+    briefingDates.addEventListener("click", (e) => {
+      const chip = e.target.closest("[data-briefing-date]");
+      if (!chip) return;
+      state.briefingDate = chip.dataset.briefingDate;
+      history.replaceState(null, "", `#briefings/${state.briefingDate}`);
+      renderBriefings();
+    });
+  }
+
+  const copyBriefingBtn = $("#copyBriefing");
+  if (copyBriefingBtn) {
+    copyBriefingBtn.addEventListener("click", async () => {
+      const text = copyBriefingText();
+      if (!text) {
+        toast("복사할 브리핑이 없어요");
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(text);
+        toast("브리핑 전체를 복사했어요 ☀️");
+      } catch {
+        toast("복사하지 못했어요. 본문을 길게 눌러 선택해 주세요");
+      }
+    });
+  }
+
   window.addEventListener("hashchange", () => {
     readHash();
+    renderBriefings();
     applyView();
   });
 

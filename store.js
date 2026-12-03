@@ -14,6 +14,28 @@ export const PEOPLE = {
 
 export const ROOMS = ["지휘실", "대회의실", "작업실", "라운지"];
 
+/* 예약 메모 제목 — 메모 탭에는 보이지 않는 내부 데이터
+   __usage__            : 사용량 게이지(추정) JSON
+   __briefing__YYYY-MM-DD: 그날의 아침 브리핑 본문(Markdown-lite) */
+export const USAGE_MEMO_TITLE = "__usage__";
+export const BRIEFING_PREFIX = "__briefing__";
+
+export function briefingTitle(dateStr) {
+  return BRIEFING_PREFIX + String(dateStr || "").trim();
+}
+
+export function parseBriefingDate(title) {
+  const raw = String(title || "").trim();
+  if (!raw.startsWith(BRIEFING_PREFIX)) return null;
+  const date = raw.slice(BRIEFING_PREFIX.length);
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null;
+}
+
+export function isReservedMemoTitle(title) {
+  const raw = String(title || "").trim();
+  return raw === USAGE_MEMO_TITLE || raw.startsWith(BRIEFING_PREFIX);
+}
+
 const SEED_AGENTS = [
   {
     id: "hyeona",
@@ -265,6 +287,25 @@ class LocalStore {
     this._save();
   }
 
+  /* 브리핑: 같은 날짜는 덮어쓰고, 없으면 새 행으로 남긴다 */
+  async upsertBriefing(dateStr, body, author = "오이") {
+    const title = briefingTitle(dateStr);
+    const row = this.data.memos.find((m) => String(m.title || "").trim() === title);
+    if (row) {
+      Object.assign(row, { body: body || "", author, updated_at: nowIso() });
+      this._save();
+      return row;
+    }
+    return this.addMemo({ title, body: body || "", author });
+  }
+
+  listBriefings() {
+    return (this.snapshot().memos || [])
+      .map((m) => ({ ...m, date: parseBriefingDate(m.title) }))
+      .filter((m) => m.date)
+      .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  }
+
   async touchAgent(id, patch) {
     const row = this.data.agents.find((a) => a.id === id);
     if (!row) return null;
@@ -407,6 +448,29 @@ class SupabaseStore {
   async deleteMemo(id) {
     const { error } = await this.client.from("memos").delete().eq("id", id);
     if (error) throw error;
+  }
+
+  /* 브리핑: 같은 날짜 행이 있으면 본문만 갱신, 없으면 새로 넣는다 */
+  async upsertBriefing(dateStr, body, author = "오이") {
+    const title = briefingTitle(dateStr);
+    const { data: found, error: findErr } = await this.client
+      .from("memos")
+      .select("id")
+      .eq("title", title)
+      .limit(1);
+    if (findErr) throw findErr;
+    if (found && found.length) {
+      await this.updateMemo(found[0].id, { body: body || "", author });
+      return found[0];
+    }
+    return this.addMemo({ title, body: body || "", author });
+  }
+
+  listBriefings() {
+    return (this.state.memos || [])
+      .map((m) => ({ ...m, date: parseBriefingDate(m.title) }))
+      .filter((m) => m.date)
+      .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
   }
 
   async touchAgent(id, patch) {

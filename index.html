@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#101426" />
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>👑</text></svg>" />
 <link rel="preconnect" href="https://fastly.jsdelivr.net" crossorigin />
-<link rel="stylesheet" href="styles.css?v=20261201-2" />
+<link rel="stylesheet" href="styles.css?v=20261203-1" />
 </head>
 <body>
 
@@ -43,6 +43,7 @@
       <button class="ribbon-tab is-active" data-view="map" type="button"><span class="tab-ico" aria-hidden="true">🗺️</span>오피스 맵</button>
       <button class="ribbon-tab" data-view="room" type="button"><span class="tab-ico" aria-hidden="true">🕯️</span>회의실</button>
       <button class="ribbon-tab" data-view="tasks" type="button"><span class="tab-ico" aria-hidden="true">📜</span>작업실</button>
+      <button class="ribbon-tab" data-view="briefings" type="button"><span class="tab-ico" aria-hidden="true">☀️</span>아침 브리핑</button>
       <button class="ribbon-tab" data-view="agents" type="button"><span class="tab-ico" aria-hidden="true">🎀</span>비서현황</button>
       <button class="ribbon-tab" data-view="memos" type="button"><span class="tab-ico" aria-hidden="true">✒️</span>메모</button>
     </nav>
@@ -182,6 +183,29 @@
         </details>
       </section>
 
+      <!-- ================= 아침 브리핑 ================= -->
+      <section class="view" id="view-briefings" data-view="briefings" hidden>
+        <h2 class="sr-only">아침 브리핑</h2>
+
+        <div class="briefing-bar">
+          <div class="briefing-dates" id="briefingDates" role="tablist" aria-label="브리핑 날짜"></div>
+          <div class="briefing-actions">
+            <span class="briefing-count" id="briefingCount"></span>
+            <button class="btn btn-gold briefing-copy" id="copyBriefing" type="button">전체 복사</button>
+          </div>
+        </div>
+
+        <article class="briefing-sheet" id="briefingSheet">
+          <header class="briefing-head">
+            <span class="briefing-stamp" id="briefingDateLabel">–</span>
+            <span class="briefing-head-note">오이가 보낸 아침 브리핑</span>
+          </header>
+          <div class="briefing-body" id="briefingBody"></div>
+        </article>
+
+        <div class="empty-state" id="briefingEmpty" hidden>아직 등록된 아침 브리핑이 없어요. 브리핑을 올리면 날짜별로 여기에 쌓입니다.</div>
+      </section>
+
       <!-- ================= 비서현황 ================= -->
       <section class="view" id="view-agents" data-view="agents" hidden>
         <h2 class="sr-only">비서현황</h2>
@@ -235,6 +259,6 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="config.js"></script>
-<script type="module" src="app.js?v=20261201-2"></script>
+<script type="module" src="app.js?v=20261203-1"></script>
 </body>
 </html>
